@@ -212,7 +212,7 @@ with open({path!r},'rb') as f:
                     f"""import json,base64
 with open({path!r},'rb') as f:
     f.seek({stream.tell()})
-    print(json.dumps(base64.b64encode(f.read(48*1024)).decode()))""",
+    print(json.dumps(base64.b64encode(f.read({CHUNK})).decode()))""",
                 )
                 chunk = base64.b64decode(data, validate=True)
                 if not chunk or len(chunk) > total - stream.tell():

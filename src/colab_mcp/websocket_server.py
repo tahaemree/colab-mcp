@@ -14,6 +14,7 @@
 
 import asyncio
 import logging
+import os
 import secrets
 import time
 from urllib.parse import parse_qs, urlsplit
@@ -31,6 +32,11 @@ from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
 logger = logging.getLogger(__name__)
+
+# websockets closes the connection (1009, "message too big") on any incoming
+# message over 1 MiB by default. Colab replies carry whole cell outputs, so a
+# notebook with a few images exceeded that and dropped the session.
+MAX_MESSAGE_BYTES = int(os.environ.get("COLAB_MCP_MAX_MESSAGE_MB", "256")) * 1024 * 1024
 
 COLAB = "https://colab.research.google.com"
 COLAB_ALT_DOMAIN = "https://colab.google.com"
@@ -168,6 +174,7 @@ class ColabWebSocketServer:
             # A multi-megabyte cell can delay the browser's pong; do not drop it for that.
             ping_interval=20,
             ping_timeout=60,
+            max_size=MAX_MESSAGE_BYTES,
         )
         self.port = self._server.sockets[0].getsockname()[1]
         logger.info(f"Starting WebSocket server on ws://{self.host}:{self.port}")

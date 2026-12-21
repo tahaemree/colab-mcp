@@ -134,3 +134,51 @@ async def test_call_uses_current_browser_after_offline_listing():
                     assert not proxy.proxy_client.is_connected()
     finally:
         await proxy.cleanup()
+
+
+@pytest.mark.asyncio
+async def test_large_browser_message_keeps_connection():
+    proxy = session.ColabSessionProxy()
+    await proxy.start_proxy_server()
+    server = proxy.wss
+    client = proxy.middleware[0].proxy_client
+    try:
+        async with (
+            asyncio.timeout(30),
+            websockets.connect(
+                f"ws://localhost:{server.port}/?access_token={server.token}",
+                origin=session.COLAB,
+                subprotocols=["mcp"],
+                max_size=None,
+            ) as socket,
+        ):
+            request = json.loads(await socket.recv())
+            await socket.send(
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request["id"],
+                        "result": {
+                            "protocolVersion": request["params"]["protocolVersion"],
+                            "capabilities": {"tools": {}},
+                            "serverInfo": {"name": "browser", "version": "1"},
+                        },
+                    }
+                )
+            )
+            await socket.recv()
+            await client.await_proxy_connection()
+            listing = asyncio.create_task(client.client_factory().list_tools())
+            request = json.loads(await socket.recv())
+            # A notebook whose outputs hold images easily passes the old 1 MiB limit.
+            big = {"type": "object", "description": "x" * (3 * 1024 * 1024)}
+            tool = {"name": "get_cells", "inputSchema": big}
+            await socket.send(
+                json.dumps(
+                    {"jsonrpc": "2.0", "id": request["id"], "result": {"tools": [tool]}}
+                )
+            )
+            assert [t.name for t in await listing] == ["get_cells"]
+            assert client.is_connected()
+    finally:
+        await proxy.cleanup()

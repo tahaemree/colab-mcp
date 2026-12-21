@@ -2,6 +2,8 @@
 
 Stability release. Long jobs no longer silently move to a fresh, empty VM.
 
+- Browser messages up to 256 MiB are accepted (was websockets' 1 MiB default). A `get_cells` or cell result carrying a few images passed 1 MiB and closed the connection with code 1009, which then triggered the reconnect below. Set `COLAB_MCP_MAX_MESSAGE_MB` to change it.
+- Downloads move 512 KiB per round trip instead of 48 KiB, about ten times faster.
 - The scratchpad is never reopened automatically. Reopening its URL creates a new scratch notebook, so Colab assigned a new VM, the uploaded files vanished and the old VM kept using compute units. Saved Drive or GitHub notebooks still reopen.
 - Every runtime helper cell checks the VM's boot ID before running. If Colab replaced the VM, the call fails with `RUNTIME_REPLACED` and runs nothing. `colab_status(accept_new_runtime=true)` adopts the new VM.
 - `colab_status` reports `last_disconnect` (time, WebSocket close code and reason), `runtime_id` and `runtime_replaced_by`.
