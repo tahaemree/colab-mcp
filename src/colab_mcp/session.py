@@ -298,6 +298,10 @@ class ColabSessionProxy:
                     ),
                     Tool.from_function(fn=proxy_client.runtime.tail_log),
                     Tool.from_function(fn=proxy_client.runtime.upload_file),
+                    Tool.from_function(fn=proxy_client.runtime.download_file),
+                    Tool.from_function(fn=proxy_client.runtime.list_files),
+                    Tool.from_function(fn=proxy_client.runtime.upload_folder),
+                    Tool.from_function(fn=proxy_client.runtime.sync_folder),
                     Tool.from_function(fn=proxy_client.start_cell_run),
                     Tool.from_function(fn=proxy_client.cell_run_status),
                 ]

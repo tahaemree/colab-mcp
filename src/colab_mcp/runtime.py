@@ -1,18 +1,15 @@
 """Python runtime operations mediated by temporary Colab code cells."""
 
 import asyncio
-import base64
-import hashlib
 import json
-from pathlib import Path
-from uuid import uuid4
 
 from fastmcp.exceptions import ToolError
-from fastmcp.dependencies import CurrentContext
-from fastmcp.server.context import Context
 
 
-class RuntimeTools:
+from .transfers import Transfers
+
+
+class RuntimeTools(Transfers):
     def __init__(self, proxy):
         self.proxy = proxy
         self.lock = asyncio.Lock()
@@ -78,49 +75,4 @@ with open({path!r}, "rb") as _log:
     _log.seek(max(0, _log.seek(0, 2) - 32768))
     print(json.dumps(dict(text="\\n".join(_log.read().decode("utf8","replace").splitlines()[-{lines}:]))))
 del _log""",
-        )
-
-    async def upload_file(self, path: str, ctx: Context = CurrentContext()) -> dict:
-        """Upload a file from ~/Downloads/ColabUploads to /content by name. Temporary cells contain file data. Use only private notebooks."""
-        client = self.client()
-        root = (Path.home() / "Downloads" / "ColabUploads").resolve()
-        source = (root / path).resolve()
-        if not source.is_relative_to(root) or not source.is_file():
-            raise ToolError(f"Place the file in {root} and pass its name.")
-        target = "/content/" + source.name
-        part = f"/content/.upload-{uuid4().hex}"
-        digest = hashlib.sha256()
-        total = source.stat().st_size
-        offset = 0
-        with source.open("rb") as f:
-            while True:
-                chunk = f.read(2 * 1024 * 1024)
-                if not chunk and offset:
-                    break
-                digest.update(chunk)
-                encoded = base64.b64encode(chunk).decode("ascii")
-                size = await self.execute(
-                    client,
-                    f"""import base64, json, os
-if os.path.lexists({target!r}): raise FileExistsError({target!r})
-with open({part!r}, {"ab" if offset else "xb"!r}) as _upload:
-    _upload.write(base64.b64decode({encoded!r}))
-    print(json.dumps(_upload.tell()))
-del _upload""",
-                )
-                offset += len(chunk)
-                if size != offset:
-                    raise ToolError("Upload size mismatch.")
-                await ctx.report_progress(progress=offset, total=total or 1)
-                if not chunk:
-                    break
-        return await self.execute(
-            client,
-            f"""import hashlib, os, json
-with open({part!r}, "rb") as _upload:
-    if hashlib.file_digest(_upload, "sha256").hexdigest() != {digest.hexdigest()!r}: raise ValueError("Checksum mismatch")
-os.link({part!r}, {target!r})
-os.unlink({part!r})
-print(json.dumps(dict(path={target!r}, size={offset}, sha256={digest.hexdigest()!r})))
-del _upload""",
         )

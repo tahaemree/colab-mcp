@@ -69,7 +69,7 @@ async def test_chunked_upload_and_collision(tmp_path, monkeypatch):
 
         output = []
         exec(
-            code.replace("/content/", tmp_path.as_posix() + "/"),
+            code.replace("/content", tmp_path.as_posix()),
             {"print": output.append},
         )
         return json.loads(output[0])
@@ -82,3 +82,26 @@ async def test_chunked_upload_and_collision(tmp_path, monkeypatch):
     assert ctx.report_progress.await_count == 2
     with pytest.raises(FileExistsError):
         await runtime.upload_file("test.bin", ctx)
+
+    original = tmp_path / "test.bin"
+    original.rename(tmp_path / ("test.bin.upload-" + result["sha256"]))
+    resumed = await runtime.upload_file("test.bin", ctx)
+    assert resumed["resumed_bytes"] == len(data)
+    local = tmp_path / "Downloads" / "ColabDownloads"
+    local.mkdir()
+    (local / (".partial-" + result["sha256"])).write_bytes(data[: len(data) - 100])
+    download = await runtime.download_file("/content/test.bin", ctx)
+    assert download["resumed_bytes"] == len(data) - 100
+    assert (local / "test.bin").read_bytes() == data
+    with pytest.raises(ToolError):
+        await runtime.download_file("/content/test.bin", ctx)
+    nested = folder / "files"
+    nested.mkdir()
+    sample = nested / "x"
+    sample.write_bytes(b"one")
+    assert (await runtime.upload_folder("files", ctx=ctx))["uploaded"] == 1
+    assert (await runtime.sync_folder("files", ctx=ctx))["unchanged"] == 1
+    sample.write_bytes(b"two")
+    assert (await runtime.sync_folder("files", ctx=ctx))["conflict"] == 1
+    assert (await runtime.sync_folder("files", replace=True, ctx=ctx))["uploaded"] == 1
+    assert (tmp_path / "files" / "x").read_bytes() == b"two"
