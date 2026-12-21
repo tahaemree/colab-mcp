@@ -50,20 +50,6 @@ class RuntimeTools(Transfers):
             finally:
                 await client.call_tool("delete_cell", cell)
 
-    async def hardware(self):
-        return await self.execute(
-            self.client(),
-            """import json, shutil, subprocess, os
-def _colab_device():
-    if shutil.which("nvidia-smi"):
-        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True)
-        if gpu.returncode == 0 and gpu.stdout.strip():
-            return gpu.stdout.strip()
-    return "TPU" if os.getenv("COLAB_TPU_ADDR") or os.getenv("TPU_NAME") else "CPU (no GPU detected)"
-print(json.dumps(_colab_device()))
-del _colab_device""",
-        )
-
     async def tail_log(self, path: str, lines: int = 40) -> dict:
         """Read the last 1-500 lines (up to 32 KiB) of a Colab runtime log."""
         if not 1 <= lines <= 500:

@@ -177,7 +177,9 @@ class TestColabSessionProxy:
         mock_colab_web_socket_server,
         mock_tool_injection_middleware,
     ):
-        mock_colab_web_socket_server.return_value.__aenter__ = AsyncMock()
+        mock_colab_web_socket_server.return_value.__aenter__ = AsyncMock(
+            return_value=MockColabWebSocketServer()
+        )
         proxy = session.ColabSessionProxy()
         await proxy.start_proxy_server()
         assert proxy.proxy_server is not None
