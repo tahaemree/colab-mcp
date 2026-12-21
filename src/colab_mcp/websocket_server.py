@@ -15,6 +15,7 @@
 import asyncio
 import logging
 import secrets
+import time
 from urllib.parse import parse_qs, urlsplit
 
 import anyio
@@ -56,6 +57,7 @@ class ColabWebSocketServer:
         self._write_stream_reader: MemoryObjectReceiveStream[SessionMessage]
 
         self.token = secrets.token_urlsafe(16)
+        self.last_disconnect = None
         self.run_session = None
 
     def _create_streams(self):
@@ -138,8 +140,14 @@ class ColabWebSocketServer:
                 for task in done:
                     task.result()
             except ConnectionClosed:
-                logger.info("Colab frontend disconnected")
+                pass
             finally:
+                self.last_disconnect = {
+                    "time": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                    "code": websocket.close_code,
+                    "reason": websocket.close_reason or "",
+                }
+                logger.warning("Colab frontend disconnected: %s", self.last_disconnect)
                 self.connection_live.clear()
                 for task in tasks:
                     task.cancel()
@@ -157,6 +165,9 @@ class ColabWebSocketServer:
             subprotocols=[Subprotocol("mcp")],
             origins=self.allowed_origins,
             process_request=self._validate_authorization,
+            # A multi-megabyte cell can delay the browser's pong; do not drop it for that.
+            ping_interval=20,
+            ping_timeout=60,
         )
         self.port = self._server.sockets[0].getsockname()[1]
         logger.info(f"Starting WebSocket server on ws://{self.host}:{self.port}")

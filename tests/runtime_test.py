@@ -5,7 +5,8 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from fastmcp.exceptions import ToolError
 
-from colab_mcp.runtime import RuntimeTools
+from colab_mcp import session, transfers
+from colab_mcp.runtime import BOOT, RuntimeTools
 from colab_mcp.session import ColabProxyClient
 
 
@@ -25,6 +26,52 @@ async def test_reopen_only_after_disconnect():
         server.connection_live.clear()
         await proxy.reopen()
         browser.assert_called_once_with(proxy.connection_url())
+
+
+@pytest.mark.asyncio
+async def test_scratchpad_is_never_reopened():
+    server = Mock(connection_live=asyncio.Event(), token="abc", port=1234)
+    proxy = ColabProxyClient(server)
+    assert not proxy.can_reopen(True, False, session.SCRATCH_PATH)
+    assert proxy.can_reopen(True, False, "/drive/abc")
+    proxy.target = session.SCRATCH_PATH
+    proxy.auto_reconnect = True
+    with (
+        patch("colab_mcp.session.asyncio.sleep", new_callable=AsyncMock),
+        patch("webbrowser.open_new") as browser,
+    ):
+        await proxy.reopen()
+        browser.assert_not_called()
+
+
+def cell_result(stdout):
+    output = {"output_type": "stream", "name": "stdout", "text": stdout}
+    return Mock(structured_content={"outputs": [output]})
+
+
+@pytest.mark.asyncio
+async def test_replaced_runtime_is_reported_not_used():
+    client = AsyncMock()
+    added = Mock(structured_content={"newCellId": "helper"})
+    client.call_tool.side_effect = [
+        added,
+        cell_result(f"{BOOT}vm-one\n" + '{"ok": 1}\n'),
+        Mock(),
+        added,
+        cell_result(f"{BOOT}vm-two\n"),
+        Mock(),
+    ]
+    runtime = RuntimeTools(Mock())
+    assert await runtime.execute(client, "print(1)") == {"ok": 1}
+    assert runtime.runtime_id == "vm-one"
+    with pytest.raises(ToolError, match="RUNTIME_REPLACED"):
+        await runtime.execute(client, "print(1)")
+    second_cell = client.call_tool.await_args_list[3].args[1]["code"]
+    assert "'vm-one' in (None, _colab_mcp_boot)" in second_cell
+    assert runtime.replaced_by == "vm-two"
+    client.call_tool.assert_awaited_with("delete_cell", {"cellId": "helper"})
+    runtime.accept_runtime()
+    assert runtime.runtime_id is None and runtime.replaced_by is None
 
 
 @pytest.mark.asyncio
@@ -79,7 +126,7 @@ async def test_chunked_upload_and_collision(tmp_path, monkeypatch):
     result = await runtime.upload_file("test.bin", ctx)
     assert result["sha256"] == hashlib.sha256(data).hexdigest()
     assert (tmp_path / "test.bin").read_bytes() == data
-    assert ctx.report_progress.await_count == 2
+    assert ctx.report_progress.await_count == -(-len(data) // transfers.CHUNK)
     with pytest.raises(FileExistsError):
         await runtime.upload_file("test.bin", ctx)
 

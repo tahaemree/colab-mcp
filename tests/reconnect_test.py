@@ -66,6 +66,7 @@ async def test_timeout_then_two_browser_sessions():
                 async with server.connection_lock:
                     assert not client.is_connected()
             assert len(connections) == 2
+            assert server.last_disconnect["code"] is not None
     finally:
         await proxy.cleanup()
 

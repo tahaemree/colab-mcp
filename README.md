@@ -30,7 +30,7 @@ Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Curso
 
 1. Ask the agent to call `open_colab_browser_connection`. Omit `notebook` for a scratchpad or pass a Drive ID or Colab /drive/ or /github/ URL.
 2. Approve the local connection in Colab. Keep the tab open. Use `url_only=true` to open the private address yourself. The link contains a token. Never share it.
-3. Ask for `colab_status`, then `get_cells`. Use `probe_runtime=true` for a hardware check that may start a runtime. The requested path and first few cell IDs are hints. Verify the notebook before modifying it.
+3. Ask for `colab_status`, then `get_cells`. Use `probe_runtime=true` for a hardware check that may start a runtime. For long jobs open a saved Drive notebook, not the scratchpad: only saved notebooks reconnect to the same VM. The requested path and first few cell IDs are hints. Verify the notebook before modifying it.
 4. For long tasks, follow [the job and transfer examples](TOOLS.md). Use private Python notebooks. Temporary helper cells are removed after execution, but their contents may remain in history. Avoid secrets. A runtime reset can erase files and jobs.
 
 ## Maintenance

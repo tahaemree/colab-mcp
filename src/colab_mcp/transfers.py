@@ -11,7 +11,9 @@ from fastmcp.dependencies import CurrentContext
 from fastmcp.exceptions import ToolError
 from fastmcp.server.context import Context
 
-CHUNK = 2 * 1024 * 1024
+# Each chunk travels inside a temporary notebook cell. Multi-megabyte cells were
+# observed to stall the Colab frontend and drop the connection, so stay small.
+CHUNK = max(64, min(4096, int(os.environ.get("COLAB_MCP_CHUNK_KB", "512")))) * 1024
 
 
 def local_path(path, folder=False):

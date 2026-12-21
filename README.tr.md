@@ -39,7 +39,7 @@ codex mcp get colab-mcp
 
 1. “Colab’a bağlanmak için `open_colab_browser_connection` aracını çağır” yaz. `notebook` verilmezse geçici defter açılır. Drive dosya kimliği veya Colab üzerinden açılan GitHub ve Drive bağlantıları da kabul edilir.
 2. Açılan sekmede bağlantıyı onayla. Chrome için `browser="chrome"` seçebilirsin. Bağlantıyı kendin açmak için `url_only=true` kullan. Adres erişim anahtarı içerdiği için paylaşma.
-3. “`colab_status` ile bağlantıyı, ardından `get_cells` ile defteri kontrol et” yaz. `probe_runtime=true` donanımı sorgular ve çalışma ortamını başlatabilir.
+3. “`colab_status` ile bağlantıyı, ardından `get_cells` ile defteri kontrol et” yaz. `probe_runtime=true` donanımı sorgular ve çalışma ortamını başlatabilir. Uzun işler için scratchpad yerine kayıtlı bir Drive defteri aç: yalnızca kayıtlı defterler aynı makineye yeniden bağlanır.
 4. Yanıtta `result` ve `reason` alanlarını incele. `timeout` bekleme süresinin dolduğunu, `browser_failed` tarayıcının açılamadığını, `another_notebook_connected` farklı bir hedefin bağlı olduğunu gösterir. Süre 0–600 saniye arasında seçilebilir.
 
 Bağlantı kopunca sunucu beş saniye bekler ve aynı adresi bir kez yeniden açmayı dener. Colab tekrar onay isteyebilir. Elle açılan bağlantılarda otomatik açma kapalıdır. Hücreler ve komutlar yeniden çalıştırılmaz. İsteyerek kapatırken `close_session` kullan. İstenen defter yolu ve ilk üç hücrenin kimlikleri tek başına defteri kesin olarak tanımlamaz. Yeni bir işlemden önce hedefi kontrol et.

@@ -102,7 +102,7 @@ class ColabProxyClient:
                     "reason": "another_notebook_connected",
                     "target": self.target,
                 }
-            self.auto_reconnect = auto_reconnect and not url_only
+            self.auto_reconnect = self.can_reopen(auto_reconnect, url_only, path)
             return {
                 "result": True,
                 "reason": "already_connected",
@@ -118,7 +118,7 @@ class ColabProxyClient:
             if path != self.target:
                 self.last_probe = None
             self.target = path
-            self.auto_reconnect = auto_reconnect and not url_only
+            self.auto_reconnect = self.can_reopen(auto_reconnect, url_only, path)
             url = self.connection_url()
             if url_only:
                 return {"result": False, "reason": "manual_link", "url": url}
@@ -141,21 +141,39 @@ class ColabProxyClient:
             self.reconnect_task.cancel()
             self.reconnect_task = None
 
+    @staticmethod
+    def can_reopen(auto_reconnect, url_only, path):
+        # Reopening the scratchpad URL creates a new scratch notebook, and Colab gives
+        # it a new VM: files vanish and the old VM keeps running. Only reopen saved
+        # notebooks, which reattach to their existing runtime.
+        return auto_reconnect and not url_only and path != SCRATCH_PATH
+
     async def reopen(self):
         # Give a reloading tab priority. Never replay a cell or a shell command.
         await asyncio.sleep(5)
-        if not self.wss.connection_live.is_set() and self.auto_reconnect:
+        if (
+            not self.wss.connection_live.is_set()
+            and self.auto_reconnect
+            and self.target != SCRATCH_PATH
+        ):
             with contextlib.suppress(OSError, webbrowser.Error):
                 await asyncio.to_thread(launch, self.browser, self.connection_url())
 
-    async def colab_status(self, probe_runtime: bool = False) -> dict:
-        """Report connection and requested notebook path, not a verified browser tab ID. probe_runtime runs a temporary Python cell to detect GPU/CPU."""
+    async def colab_status(
+        self, probe_runtime: bool = False, accept_new_runtime: bool = False
+    ) -> dict:
+        """Report connection, requested notebook path, last disconnect and VM identity. probe_runtime runs a temporary cell to detect GPU/CPU. accept_new_runtime adopts a replacement VM after RUNTIME_REPLACED."""
+        if accept_new_runtime:
+            self.runtime.accept_runtime()
         info = {
             "result": self.is_connected(),
             "connection_id": self.connection_id,
             "browser": self.browser,
             "target": self.target,
             "auto_reconnect": self.auto_reconnect,
+            "last_disconnect": self.wss.last_disconnect,
+            "runtime_id": self.runtime.runtime_id,
+            "runtime_replaced_by": self.runtime.replaced_by,
         }
         if probe_runtime and info["result"]:
             client = self.proxy_mcp_client

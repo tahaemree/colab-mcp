@@ -10,7 +10,7 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 | `list_sessions` |  | `{}` |
 | `close_session` | name* | `{"name": "render"}` |
 | `open_colab_browser_connection` | notebook, timeout, url_only, auto_reconnect, browser | `{"browser": "chrome", "timeout": 90}` |
-| `colab_status` | probe_runtime | `{"probe_runtime": true}` |
+| `colab_status` | probe_runtime, accept_new_runtime | `{"probe_runtime": true}` |
 | `run_background` | cmd* | `{"cmd": "sleep 3 && echo done"}` |
 | `queue_job` | cmd* | `{"cmd": "ffmpeg -hide_banner -i input.mp4 -progress pipe:1 output.mp4"}` |
 | `list_jobs` | offset, limit | `{"limit": 10}` |

@@ -1,3 +1,13 @@
+# v2.0.2
+
+Stability release. Long jobs no longer silently move to a fresh, empty VM.
+
+- The scratchpad is never reopened automatically. Reopening its URL creates a new scratch notebook, so Colab assigned a new VM, the uploaded files vanished and the old VM kept using compute units. Saved Drive or GitHub notebooks still reopen.
+- Every runtime helper cell checks the VM's boot ID before running. If Colab replaced the VM, the call fails with `RUNTIME_REPLACED` and runs nothing. `colab_status(accept_new_runtime=true)` adopts the new VM.
+- `colab_status` reports `last_disconnect` (time, WebSocket close code and reason), `runtime_id` and `runtime_replaced_by`.
+- Upload chunks are 512 KiB instead of 2 MiB, because multi-megabyte helper cells stalled the Colab frontend. Set `COLAB_MCP_CHUNK_KB` (64 to 4096) to change this.
+- The WebSocket ping timeout is 60 s, so a busy tab is not dropped during a large transfer.
+
 # v2.0.1
 
 Maintenance release. All 31 tool names and parameters are unchanged. The new SDK rejects undeclared arguments.

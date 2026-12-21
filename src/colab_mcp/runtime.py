@@ -7,11 +7,20 @@ from fastmcp.exceptions import ToolError
 
 from .transfers import Transfers
 
+BOOT = "__colab_mcp_boot__="
+
 
 class RuntimeTools(Transfers):
     def __init__(self, proxy):
         self.proxy = proxy
         self.lock = asyncio.Lock()
+        self.runtime_id = None
+        self.replaced_by = None
+
+    def accept_runtime(self):
+        """Forget the recorded VM so the next call adopts the current one."""
+        self.runtime_id = None
+        self.replaced_by = None
 
     def client(self):
         if not self.proxy.is_connected():
@@ -26,20 +35,49 @@ class RuntimeTools(Transfers):
                 {
                     "cellIndex": 0,
                     "language": "python",
-                    "code": f"exec({code!r}, {{}})",
+                    "code": (
+                        "_colab_mcp_boot = open('/proc/sys/kernel/random/boot_id')"
+                        ".read().strip()\n"
+                        f"print({BOOT!r} + _colab_mcp_boot)\n"
+                        f"if {self.runtime_id!r} in (None, _colab_mcp_boot):\n"
+                        f"    exec({code!r}, {{}})\n"
+                        "del _colab_mcp_boot"
+                    ),
                 },
             )
             cell = {"cellId": added.structured_content["newCellId"]}
             try:
                 run = await client.call_tool("run_code_cell", cell)
                 outputs = run.structured_content["outputs"]
+                stdout = "".join(
+                    "".join(o["text"]) for o in outputs if o.get("name") == "stdout"
+                )
+                boot = next(
+                    (
+                        line[len(BOOT) :]
+                        for line in stdout.splitlines()
+                        if line.startswith(BOOT)
+                    ),
+                    None,
+                )
+                if boot and self.runtime_id is None:
+                    self.runtime_id = boot
+                elif boot and boot != self.runtime_id:
+                    self.replaced_by = boot
+                    raise ToolError(
+                        "RUNTIME_REPLACED: Colab gave this notebook a new VM "
+                        f"({self.runtime_id[:8]} -> {boot[:8]}). Files and jobs on the old "
+                        "VM are gone here, and the old VM may still be running and using "
+                        "compute units (Runtime > Manage sessions). Nothing was run. "
+                        "Call colab_status(accept_new_runtime=true) to continue on the new VM."
+                    )
                 for output in outputs:
                     if output["output_type"] == "error":
                         raise ToolError(
                             f"{output.get('ename')}: {output.get('evalue')}"
                         )
-                text = "".join(
-                    "".join(o["text"]) for o in outputs if o.get("name") == "stdout"
+                text = "\n".join(
+                    line for line in stdout.splitlines() if not line.startswith(BOOT)
                 )
                 if not text.strip():
                     raise ToolError(
