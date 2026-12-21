@@ -1,0 +1,50 @@
+# MCP tool reference / Araç rehberi
+
+Use these JSON arguments with the named MCP tool. Replace placeholders with the returned IDs. Examples are independent, and some modify a notebook or start a process.
+
+Örnekler bağımsızdır. JSON argümanlarını ilgili araca ver. İşler için dönen `id`, hücreler için `get_cells` sonucundaki `id`, uzun işlemler için `run_id` kullanılır. Yıldız zorunlu alanı gösterir.
+
+| Tool | Parameters (* required) | Example arguments |
+|---|---|---|
+| `select_session` | name*, create | `{"name": "render", "create": true}` |
+| `list_sessions` |  | `{}` |
+| `close_session` | name* | `{"name": "render"}` |
+| `open_colab_browser_connection` | notebook, timeout, url_only, auto_reconnect, browser | `{"browser": "chrome", "timeout": 90}` |
+| `colab_status` | probe_runtime | `{"probe_runtime": true}` |
+| `run_background` | cmd* | `{"cmd": "sleep 3 && echo done"}` |
+| `queue_job` | cmd* | `{"cmd": "ffmpeg -hide_banner -i input.mp4 -progress pipe:1 output.mp4"}` |
+| `list_jobs` | offset, limit | `{"limit": 10}` |
+| `job_status` | job_id* | `{"job_id": "<id>"}` |
+| `stop_job` | job_id* | `{"job_id": "<id>"}` |
+| `wait_for_job` | job_id*, timeout | `{"job_id": "<id>"}` |
+| `job_logs` | job_id*, offset, limit, issues_only, duration_seconds | `{"job_id": "<id>", "offset": 0, "duration_seconds": 120}` |
+| `get_runtime_info` |  | `{}` |
+| `get_resource_usage` |  | `{}` |
+| `get_gpu_info` |  | `{}` |
+| `get_disk_usage` |  | `{}` |
+| `tail_log` | path*, lines | `{"path": "/content/test.log", "lines": 10}` |
+| `upload_file` | path*, drive | `{"path": "input.mp4"}` |
+| `download_file` | path* | `{"path": "/content/output.mp4"}` |
+| `list_files` | path, offset, limit | `{"path": "/content"}` |
+| `upload_folder` | path*, drive | `{"path": "assets"}` |
+| `sync_folder` | path*, replace, drive | `{"path": "assets", "replace": false}` |
+| `start_cell_run` | cellId* | `{"cellId": "<id>"}` |
+| `cell_run_status` | run_id, offset, limit | `{"run_id": "<run_id>"}` |
+| `get_cells` | cellIndexStart, cellIndexEnd, includeOutputs | `{"cellIndexStart": 0, "cellIndexEnd": 2}` |
+| `add_code_cell` | cellIndex*, language*, code* | `{"cellIndex": 0, "language": "python", "code": "print(6 * 7)"}` |
+| `add_text_cell` | cellIndex*, content* | `{"cellIndex": 0, "content": "# Notes"}` |
+| `update_cell` | cellId*, content* | `{"cellId": "<id>", "content": "print(7 * 7)"}` |
+| `move_cell` | cellId*, cellIndex* | `{"cellId": "<id>", "cellIndex": 1}` |
+| `delete_cell` | cellId* | `{"cellId": "<id>"}` |
+| `run_code_cell` | cellId* | `{"cellId": "<id>"}` |
+
+## Session and output rules
+
+- Start with `default`. Select a named slot before connecting. Selection applies to the whole MCP process. Wait for a switch to finish before new calls. Separate tabs can share a VM.
+- Browser choices are `default`, `chrome`, `edge`, `brave` and `firefox`. The status probe compares the current boot ID, device type and first three cell IDs with the previous probe. A null comparison means no baseline. Changes to cell order can also change the comparison.
+- `start_cell_run` tracks one outstanding cell per slot. The latest result is held until a new tracked run or a disconnect. Pending includes queue time. Read large JSON results with `cell_run_status` and the returned character offset.
+- `run_background` starts immediately. `queue_job` serializes only queued jobs. Reconnect to the same VM and call `list_jobs` to recover IDs. Stop requests apply only to managed process groups. Inspect exit codes even after FFmpeg reports progress=end.
+- Log cursors are bytes. Pass `next_offset` to the next `job_logs` call. Use `issues_only=true` for errors and warnings. Use `-progress pipe:1` with FFmpeg and supply the expected output duration for ETA. `wait_for_job` waits at most 60 seconds per call.
+- Stage uploads under `~/Downloads/ColabUploads`. Names are relative to this directory. Use a subfolder for folder operations. Set `drive=true` to write to an already mounted `/content/drive/MyDrive/ColabUploads`. No OAuth flow is started.
+- Uploads use 2 MiB chunks. Downloads use 48 KiB chunks to fit notebook output limits. Repeat an interrupted transfer to resume. Both directions verify SHA-256. Downloads land in `~/Downloads/ColabDownloads`. No local overwrite. Progress notifications depend on client support.
+- `sync_folder` is one-way. It skips identical files, reports up to 50 conflict names and never deletes extras. Set `replace=true` only to update conflicting remote files. Large transfers depend on notebook latency. For large renders prefer output directly on mounted Drive.

@@ -1,79 +1,56 @@
-# Colab MCP
+# Colab MCP 2.0
 
-[Türkçe kurulum](README.tr.md)
+[Türkçe rehber](README.tr.md) · [31 tools and examples](TOOLS.md) · [Release notes](CHANGELOG.md)
 
-This independent fork of [Google Colab MCP](https://github.com/googlecolab/colab-mcp)
-connects a local MCP client to Colab in your browser. It creates a fresh MCP session
-for each browser connection, supports retries after a timeout and skips unused
-Jupyter and OAuth dependencies.
+This independent fork of [Google Colab MCP](https://github.com/googlecolab/colab-mcp) connects a local MCP client to Colab through a browser. The client starts the server over stdio. A local WebSocket bridges each named session to one notebook. All seven standard cell tools are visible before the browser connects.
 
-## Quick start
+## Install
 
-Install Git and [uv](https://docs.astral.sh/uv/). The seven standard cell tools are advertised at startup, including for clients that cache the initial tool list.
-Replace the existing Colab entry if you already have one.
+Install Git and [uv](https://docs.astral.sh/uv/). Choose **one** command for your client. Restart the client afterwards.
+
+```sh
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install codex
+```
+
+Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Cursor**, merge this entry into `~/.cursor/mcp.json`. For **Gemini CLI**, merge it into `~/.gemini/settings.json`. Preserve existing settings and avoid duplicate entries.
 
 ```json
 {
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git", "colab-mcp"],
-      "timeout": 90000
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.0", "colab-mcp"]
     }
   }
 }
 ```
 
-1. Restart your client and ask it to call `open_colab_browser_connection`.
-2. Sign in and approve the connection in Colab. Keep the tab open.
-3. Ask the agent to list the notebook tools before editing a cell.
+## First notebook
 
-Call `colab_status` to check the browser connection without opening a tab.
-If setup takes longer than 60 seconds, check the status and retry the connection
-if it returns false. A connected browser does not guarantee a running kernel.
-After an interrupted execution, check the notebook output before repeating it.
+1. Ask the agent to call `open_colab_browser_connection`. Omit `notebook` for a scratchpad or pass a Drive ID or Colab /drive/ or /github/ URL.
+2. Approve the local connection in Colab. Keep the tab open. Use `url_only=true` to open the private address yourself. The link contains a token. Never share it.
+3. Ask for `colab_status`, then `get_cells`. Use `probe_runtime=true` for a hardware check that may start a runtime. The requested path and first few cell IDs are hints. Verify the notebook before modifying it.
+4. For long tasks, follow [the job and transfer examples](TOOLS.md). Use private Python notebooks. Temporary helper cells are removed after execution, but their contents may remain in history. Avoid secrets. A runtime reset can erase files and jobs.
 
-## Existing notebooks and long runs
+## Maintenance
 
-Pass a Drive file ID or a Colab URL (`/drive/...` or `/github/.../blob/...ipynb`)
-as `notebook` to `open_colab_browser_connection`. Omit it for a scratchpad.
-Close the connected tab before switching notebooks.
+```sh
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp update claude --ref v2.0.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp rollback claude --ref 61295ed5c08bdc0635b7c6ba6364f13025c3c69f
+```
 
-Use `get_cells` to find the cell ID, then `start_cell_run(cellId="...")`.
-Poll `cell_run_status(run_id="...")` for elapsed seconds, status and output.
-Only the latest tracked run in this connection is retained. Pending includes
-queue time. If disconnected, inspect outputs before retrying. Losing tracking
-does not stop code in Colab.
+Replace `claude` with `codex` for Codex. Update and rollback accept a release tag or 40-character commit ID. Claude upgrades save the previous arguments in `~/.claude-colab-previous.json`. The doctor checks Git, uvx, client paths and local listening. If local checks pass but connection times out, confirm the dialog in the right browser, check local network permissions and retry after checking status. No job is replayed on reconnect.
 
 ## Development
 
 ```sh
-uv sync --locked
+uv sync --locked --python 3.13
 uv run pytest -q
 uv run ruff check src tests
+uv run colab-mcp doctor
+uv run colab-mcp
 ```
 
-### Local Gemini CLI setup
-
-```
-...
-  "mcpServers": {
-    "colab-mcp": {
-      "command": "uv",
-      "args": ["run", "colab-mcp"],
-      "cwd": "/path/to/github/colab-mcp",
-      "timeout": 90000
-    }
-  }
-...
-```
-
-## Connection and runtime tools
-
-- `open_colab_browser_connection` accepts `timeout` in seconds (0–600), `notebook`, `url_only` and `auto_reconnect`. Read `result` and `reason`. In URL-only mode open the private link in your preferred browser. Never share this token-bearing URL.
-- On disconnect, the default mode waits five seconds and tries reopening the same URL once. Colab may ask for confirmation. No code is replayed. Set `auto_reconnect=false` while connected before intentionally closing the tab. Manual links never reopen automatically.
-- `colab_status` reports the requested path, not a verified tab ID. Set `probe_runtime=true` to run a Python hardware check that may start a runtime.
-- `run_background(cmd)` launches a detached Bash process on Colab and returns a PID and log path. Use `tail_log(path, lines=40)` to read up to 500 lines from the final 32 KiB. Jobs depend on the lifetime of the runtime.
-- `upload_file(path)` accepts a filename under `~/Downloads/ColabUploads`. It transfers 2 MiB chunks, verifies SHA-256 and publishes to `/content` without overwriting. Increase your client timeout for large transfers. Interrupted transfers may leave partial files.
-
-Use a private Python notebook. Runtime helpers insert and remove temporary code cells. Commands, outputs and uploaded data may persist in notebook history.
+The last command waits for MCP input on stdin. In a local client set command to `uv` and arguments to `["--directory", "/absolute/path/to/colab-mcp", "run", "colab-mcp"]`. CI runs on Linux, Windows and macOS. The supervisor test needs Linux.
