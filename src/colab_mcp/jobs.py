@@ -2,7 +2,7 @@ import inspect
 import re
 
 from fastmcp.exceptions import ToolError
-from . import remote, worker
+from . import remote, worker, logs
 
 
 class Jobs:
@@ -49,6 +49,30 @@ class Jobs:
             raise ToolError("Timeout must be between 0 and 60.")
         return await self.query("status", job_id, timeout)
 
+    async def job_logs(
+        self,
+        job_id: str,
+        offset: int = 0,
+        limit: int = 8192,
+        issues_only: bool = False,
+        duration_seconds: float | None = None,
+    ) -> dict:
+        """Read new log bytes using next_offset. Collapse repeats and parse FFmpeg. Supply duration for ETA across pages."""
+        self.validate(job_id)
+        if (
+            offset < 0
+            or not 1 <= limit <= 32768
+            or (duration_seconds is not None and duration_seconds <= 0)
+        ):
+            raise ToolError(
+                "Use nonnegative offset, 1-32768 bytes and positive duration."
+            )
+        data = await self.query("read_log", job_id, offset, limit)
+        text = data["text"]
+        data["ffmpeg"] = logs.summary(text, duration_seconds)
+        data["text"] = logs.compact(text, issues_only)
+        return data
+
     async def get_runtime_info(self) -> dict:
         """Query Colab device, boot ID, uptime, Python, GPUs, CPU, memory and disk."""
         return await self.query("metrics")
@@ -75,6 +99,7 @@ class Jobs:
             self.job_status,
             self.stop_job,
             self.wait_for_job,
+            self.job_logs,
             self.get_runtime_info,
             self.get_resource_usage,
             self.get_gpu_info,

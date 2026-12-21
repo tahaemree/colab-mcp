@@ -17,6 +17,7 @@ from collections.abc import AsyncIterator
 import contextlib
 from contextlib import AsyncExitStack
 import re
+import json
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -179,7 +180,9 @@ class ColabProxyClient:
         finally:
             self.run_info["elapsed_seconds"] = round(time.monotonic() - self.started, 2)
 
-    async def cell_run_status(self, run_id: str | None = None) -> dict:
+    async def cell_run_status(
+        self, run_id: str | None = None, offset: int = 0, limit: int = 8192
+    ) -> dict:
         """Latest tracked call. Pending includes queue time. Inspect the result for Python errors."""
         if run_id and run_id != self.run_info.get("run_id"):
             raise ToolError("Unknown or superseded run ID.")
@@ -189,7 +192,21 @@ class ColabProxyClient:
             return dict(
                 self.run_info, elapsed_seconds=round(time.monotonic() - self.started, 2)
             )
-        return dict(self.run_info)
+        if offset < 0 or not 1 <= limit <= 32768:
+            raise ToolError("Invalid output page.")
+        info = dict(self.run_info)
+        if "result" in info:
+            output = json.dumps(info["result"], ensure_ascii=False)
+            if offset or len(output) > limit:
+                info.pop("result")
+                info.update(
+                    output_page=output[offset : offset + limit],
+                    total_chars=len(output),
+                    next_offset=offset + limit
+                    if offset + limit < len(output)
+                    else None,
+                )
+        return info
 
     def is_connected(self):
         return self.wss.connection_live.is_set() and self.proxy_mcp_client is not None

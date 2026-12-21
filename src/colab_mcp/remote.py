@@ -118,3 +118,21 @@ def metrics():
         else ("TPU" if os.getenv("TPU_NAME") or os.getenv("COLAB_TPU_ADDR") else "CPU")
     )
     return info
+
+
+def read_log(job, offset, limit):
+    with (ROOT / job / "output.log").open("rb") as f:
+        size = f.seek(0, 2)
+        if offset > size:
+            offset = 0
+        f.seek(offset)
+        page = f.read(limit)
+        if len(page) == limit and offset + limit < size:
+            boundary = max(page.rfind(b"\n"), page.rfind(b"\r"))
+            if boundary >= 0:
+                page = page[: boundary + 1]
+        return dict(
+            text=page.decode("utf8", "replace"),
+            next_offset=offset + len(page),
+            total_bytes=size,
+        )
