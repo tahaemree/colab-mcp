@@ -14,6 +14,7 @@
 
 import asyncio
 from colab_mcp import session
+from fastmcp import FastMCP
 from fastmcp.server.middleware import MiddlewareContext
 import pytest
 from unittest.mock import patch, AsyncMock, Mock
@@ -238,19 +239,16 @@ class TestColabSessionProxy:
     @pytest.mark.asyncio
     @patch("colab_mcp.session.ToolInjectionMiddleware")
     @patch("colab_mcp.session.ColabWebSocketServer")
-    @patch("colab_mcp.session.ColabProxyClient")
     @patch("colab_mcp.session.ColabProxyMiddleware")
     async def test_start_proxy_server(
         self,
         mock_colab_proxy_middleware,
-        mock_colab_proxy_client,
         mock_colab_web_socket_server,
         mock_tool_injection_middleware,
     ):
         mock_colab_web_socket_server.return_value.__aenter__ = AsyncMock()
         proxy = session.ColabSessionProxy()
         await proxy.start_proxy_server()
-        mock_colab_proxy_client.assert_called_once()
         assert proxy.proxy_server is not None
         mock_colab_proxy_middleware.assert_called_once()
         mock_tool_injection_middleware.assert_called_once()
@@ -277,7 +275,7 @@ async def test_status_without_browser(mock_webbrowser):
     proxy = session.ColabSessionProxy()
     await proxy.start_proxy_server()
     try:
-        app = session.FastMCP()
+        app = FastMCP()
         app.mount(proxy.proxy_server)
         for middleware in proxy.middleware:
             app.add_middleware(middleware)
@@ -288,3 +286,86 @@ async def test_status_without_browser(mock_webbrowser):
             mock_webbrowser.assert_not_called()
     finally:
         await proxy.cleanup()
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [
+        (None, session.SCRATCH_PATH),
+        ("file_12-3", "/drive/file_12-3"),
+        (
+            "https://colab.research.google.com/drive/abc?usp=sharing#scrollTo=x",
+            "/drive/abc",
+        ),
+        (
+            "https://colab.google.com/github/a/b/blob/main/c.ipynb",
+            "/github/a/b/blob/main/c.ipynb",
+        ),
+    ],
+)
+def test_notebook_path(value, expected):
+    assert session.notebook_path(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "https://example.org/drive/abc",
+        "https://colab.google.com/drive/../abc",
+        "http://colab.google.com/drive/abc",
+        "https://colab.google.com/github/a/b/blob/../c.ipynb",
+    ],
+)
+def test_invalid_notebook(value):
+    with pytest.raises(session.ToolError):
+        session.notebook_path(value)
+
+
+@pytest.mark.asyncio
+async def test_initial_inventory(mock_wss):
+    proxy = session.ColabProxyClient(mock_wss)
+    async with proxy.client_factory() as client:
+        assert {t.name for t in await client.list_tools()} == {
+            "get_cells",
+            "run_code_cell",
+            "move_cell",
+            "update_cell",
+            "add_text_cell",
+            "add_code_cell",
+            "delete_cell",
+        }
+        result = await client.call_tool_mcp("get_cells", {})
+        assert (
+            result.isError and "open_colab_browser_connection" in result.content[0].text
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "output,expected", [("stream", "completed"), ("error", "error")]
+)
+async def test_tracked_run(mock_wss, output, expected):
+    proxy = session.ColabProxyClient(mock_wss)
+    assert await proxy.cell_run_status() == {"status": "idle"}
+    with pytest.raises(session.ToolError):
+        await proxy.start_cell_run("abc")
+    mock_wss.connection_live.set()
+    proxy.proxy_mcp_client = AsyncMock()
+    data = {"outputs": [{"output_type": output}]}
+    proxy.proxy_mcp_client.call_tool_mcp.return_value = Mock(
+        isError=False, structuredContent=data
+    )
+    job = await proxy.start_cell_run("abc")
+    assert (await proxy.cell_run_status(job["run_id"]))["status"] == "pending"
+    with pytest.raises(session.ToolError):
+        await proxy.start_cell_run("abc")
+    with pytest.raises(session.ToolError):
+        await proxy.cell_run_status("stale")
+    await proxy.run_task
+    status = await proxy.cell_run_status(job["run_id"])
+    assert status["status"] == expected
+    assert status["result"] == data
+    assert status["elapsed_seconds"] >= 0
+    proxy.proxy_mcp_client.call_tool_mcp.assert_awaited_once_with(
+        "run_code_cell", {"cellId": "abc"}
+    )

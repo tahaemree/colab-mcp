@@ -16,7 +16,13 @@ import asyncio
 from collections.abc import AsyncIterator
 import contextlib
 from contextlib import AsyncExitStack
-from fastmcp import FastMCP, Client
+import re
+import time
+from urllib.parse import urlsplit
+from uuid import uuid4
+from fastmcp import Client
+from fastmcp.exceptions import ToolError
+from colab_mcp.offline import offline_tools
 from fastmcp.client.transports import ClientTransport
 from fastmcp.dependencies import CurrentContext
 from fastmcp.server.context import Context
@@ -56,10 +62,60 @@ class ColabTransport(ClientTransport):
 class ColabProxyClient:
     def __init__(self, wss: ColabWebSocketServer):
         self.wss = wss
-        self.stubbed_mcp_client = Client(FastMCP())
+        self.stubbed_mcp_client = Client(offline_tools())
         self.proxy_mcp_client: Client | None = None
         self._ready = asyncio.Event()
         self.wss.run_session = self.run_session
+        self.run_task: asyncio.Task | None = None
+        self.run_info = {}
+
+    async def start_cell_run(self, cellId: str) -> dict:
+        """Start one long cell run. Poll cell_run_status with its run_id. Never retry blindly."""
+        if not self.is_connected():
+            raise ToolError("Call open_colab_browser_connection first.")
+        if self.run_task and not self.run_task.done():
+            raise ToolError("A tracked run is pending. Check cell_run_status.")
+        self.run_info = {"run_id": uuid4().hex, "cellId": cellId, "status": "pending"}
+        self.started = time.monotonic()
+        self.run_task = asyncio.create_task(
+            self._run_cell(self.proxy_mcp_client, cellId)
+        )
+        return dict(self.run_info)
+
+    async def _run_cell(self, client, cell_id):
+        try:
+            result = await client.call_tool_mcp("run_code_cell", {"cellId": cell_id})
+            data = result.structuredContent or {}
+            failed = result.isError or any(
+                output.get("output_type") == "error"
+                for output in data.get("outputs", [])
+            )
+            self.run_info.update(
+                status="error" if failed else "completed",
+                result=data
+                or [
+                    block.model_dump(mode="json", exclude_none=True)
+                    for block in result.content
+                ],
+            )
+        except Exception:
+            self.run_info.update(
+                status="unknown", message="Check Colab outputs before retrying."
+            )
+        finally:
+            self.run_info["elapsed_seconds"] = round(time.monotonic() - self.started, 2)
+
+    async def cell_run_status(self, run_id: str | None = None) -> dict:
+        """Latest tracked call. Pending includes queue time. Inspect the result for Python errors."""
+        if run_id and run_id != self.run_info.get("run_id"):
+            raise ToolError("Unknown or superseded run ID.")
+        if not self.run_info:
+            return {"status": "idle"}
+        if self.run_info["status"] == "pending":
+            return dict(
+                self.run_info, elapsed_seconds=round(time.monotonic() - self.started, 2)
+            )
+        return dict(self.run_info)
 
     def is_connected(self):
         return self.wss.connection_live.is_set() and self.proxy_mcp_client is not None
@@ -84,6 +140,11 @@ class ColabProxyClient:
             finally:
                 self._ready.clear()
                 self.proxy_mcp_client = None
+                if self.run_task:
+                    self.run_task.cancel()
+                    await asyncio.gather(self.run_task, return_exceptions=True)
+                    self.run_task = None
+                    self.run_info = {}
 
 
 class ColabProxyMiddleware(Middleware):
@@ -148,13 +209,41 @@ class ColabProxyMiddleware(Middleware):
             )
 
 
-async def check_session_proxy_tool_fn(ctx: Context = CurrentContext()) -> bool:
+def notebook_path(notebook: str | None) -> str:
+    if notebook is None:
+        return SCRATCH_PATH
+    if re.fullmatch(r"[a-zA-Z0-9_-]+", notebook):
+        return "/drive/" + notebook
+    url = urlsplit(notebook)
+    if url.scheme == "https" and url.netloc in (
+        "colab.research.google.com",
+        "colab.google.com",
+    ):
+        if re.fullmatch(r"/drive/[a-zA-Z0-9_-]+", url.path):
+            return url.path
+        if re.fullmatch(
+            r"/github/[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+/blob/[a-zA-Z0-9_./-]+[.]ipynb",
+            url.path,
+        ) and not {"..", "."}.intersection(url.path.split("/")):
+            return url.path
+    raise ToolError(
+        "Use a Drive file ID or an HTTPS Colab /drive/ or /github/ notebook URL."
+    )
+
+
+async def check_session_proxy_tool_fn(
+    ctx: Context = CurrentContext(), notebook: str | None = None
+) -> bool:
     fe_connected = ctx.get_state(FE_CONNECTED_KEY)
     token = ctx.get_state(PROXY_TOKEN_KEY)
     port = ctx.get_state(PROXY_PORT_KEY)
     if fe_connected:
+        if notebook is not None:
+            raise ToolError(
+                "Close the connected Colab tab before selecting a notebook."
+            )
         return True
-    url = f"{COLAB}{SCRATCH_PATH}#mcpProxyToken={token}&mcpProxyPort={port}"
+    url = f"{COLAB}{notebook_path(notebook)}#mcpProxyToken={token}&mcpProxyPort={port}"
     if not await asyncio.to_thread(webbrowser.open_new, url):
         raise RuntimeError(
             "Could not open Colab. Check your default browser and retry."
@@ -170,7 +259,7 @@ async def colab_status(ctx: Context = CurrentContext()) -> bool:
 check_session_proxy_tool = Tool.from_function(
     fn=check_session_proxy_tool_fn,
     name=INJECTED_TOOL_NAME,
-    description="Opens a connection to a Google Colab browser session and unlocks notebook editing tools. Returns a boolean representing whether the connection attempt succeeded",
+    description="Connect to Colab. Pass notebook as a Drive ID or Colab notebook URL, or omit for a scratchpad. Returns true once connected.",
 )
 
 
@@ -193,7 +282,12 @@ class ColabSessionProxy:
         self.middleware.append(ColabProxyMiddleware(proxy_client))
         self.middleware.append(
             ToolInjectionMiddleware(
-                tools=[check_session_proxy_tool, Tool.from_function(fn=colab_status)]
+                tools=[
+                    check_session_proxy_tool,
+                    Tool.from_function(fn=colab_status),
+                    Tool.from_function(fn=proxy_client.start_cell_run),
+                    Tool.from_function(fn=proxy_client.cell_run_status),
+                ]
             )
         )
 
