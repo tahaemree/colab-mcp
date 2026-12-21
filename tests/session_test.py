@@ -118,7 +118,7 @@ class TestColabProxyMiddleware:
         context = Mock()
         context.fastmcp_context.report_progress = AsyncMock()
         context.message.name = session.INJECTED_TOOL_NAME
-        mock_proxy_client.is_connected.side_effect = [False, True]
+        mock_proxy_client.is_connected.return_value = True
         mock_proxy_client.await_proxy_connection = AsyncMock()
         call_next = AsyncMock()
 
@@ -197,26 +197,24 @@ class TestColabProxyClient:
     @pytest.mark.asyncio
     async def test_await_proxy_connection(self, mock_wss):
         client = session.ColabProxyClient(mock_wss)
-        client._start_task = asyncio.create_task(asyncio.sleep(0.01))
-        mock_wss.connection_live.set()
-        with patch("colab_mcp.session.UI_CONNECTION_TIMEOUT", 0.1):
-            await client.await_proxy_connection()
-        await client._start_task
+        client._ready.set()
+        await client.await_proxy_connection()
+        assert client._ready.is_set()
 
     @pytest.mark.asyncio
     @patch("colab_mcp.session.Client")
-    @patch("colab_mcp.session.ColabTransport", spec=session.ColabTransport)
-    async def test_start_proxy_client(
-        self, mock_colab_transport, mock_client, mock_wss
-    ):
+    async def test_start_proxy_client(self, mock_client, mock_wss):
         mock_client.return_value.__aenter__ = AsyncMock()
         client = session.ColabProxyClient(mock_wss)
         mock_wss.connection_live.set()
-        async with client:
-            await client._start_task
-
-        mock_colab_transport.assert_called_once_with(mock_wss)
-        mock_client.assert_called_with(mock_colab_transport.return_value)
+        task = asyncio.create_task(mock_wss.run_session())
+        await asyncio.wait_for(client.await_proxy_connection(), timeout=1)
+        assert client.is_connected()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert not client.is_connected()
+        mock_client.return_value.__aexit__.assert_awaited_once()
 
 
 class TestColabTransport:
@@ -250,7 +248,6 @@ class TestColabSessionProxy:
         mock_tool_injection_middleware,
     ):
         mock_colab_web_socket_server.return_value.__aenter__ = AsyncMock()
-        mock_colab_proxy_client.return_value.__aenter__ = AsyncMock()
         proxy = session.ColabSessionProxy()
         await proxy.start_proxy_server()
         mock_colab_proxy_client.assert_called_once()
@@ -264,3 +261,30 @@ class TestColabSessionProxy:
         proxy._exit_stack = AsyncMock()
         await proxy.cleanup()
         proxy._exit_stack.aclose.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_browser_launch_failure(mock_webbrowser):
+    mock_webbrowser.return_value = False
+    ctx = Mock()
+    ctx.get_state.return_value = False
+    with pytest.raises(RuntimeError, match="default browser"):
+        await session.check_session_proxy_tool_fn(ctx)
+
+
+@pytest.mark.asyncio
+async def test_status_without_browser(mock_webbrowser):
+    proxy = session.ColabSessionProxy()
+    await proxy.start_proxy_server()
+    try:
+        app = session.FastMCP()
+        app.mount(proxy.proxy_server)
+        for middleware in proxy.middleware:
+            app.add_middleware(middleware)
+        async with session.Client(app) as client:
+            assert "colab_status" in {tool.name for tool in await client.list_tools()}
+            result = await client.call_tool("colab_status")
+            assert result.structured_content == {"result": False}
+            mock_webbrowser.assert_not_called()
+    finally:
+        await proxy.cleanup()

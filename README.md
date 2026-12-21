@@ -1,63 +1,48 @@
-# Colab-mcp
+# Colab MCP
 
-An MCP server for bridging your local agent to a Colab session in the browser.
+[Türkçe kurulum](README.tr.md)
 
-# Supported Clients
-This MCP server requires client support for `notifications/tools/list_changed` and for the client to be running locally on your device. 
+This independent fork of [Google Colab MCP](https://github.com/googlecolab/colab-mcp)
+connects a local MCP client to Colab in your browser. It creates a fresh MCP session
+for each browser connection, supports retries after a timeout and skips unused
+Jupyter and OAuth dependencies.
 
-Popular clients that fit these criteria include:
-- Gemini CLI
-- Claude Code
-- Windsurf
+## Quick start
 
+Install Git and [uv](https://docs.astral.sh/uv/). Use a local client that supports
+`notifications/tools/list_changed` (e.g. Gemini CLI, Claude Code or Windsurf).
+Replace the existing Colab entry if you already have one.
 
-# Setup
-
-- Install `uv` (`pip install uv`)
-- Configure for usage (eg for mcp.json style services):
-
-```
-...
+```json
+{
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["git+https://github.com/googlecolab/colab-mcp"],
-      "timeout": 30000
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git", "colab-mcp"],
+      "timeout": 90000
     }
   }
-...
+}
 ```
 
-(If you have a non-standard default package index (**Googlers**), you may also need to add `--index https://pypi.org/simple`)
+1. Restart your client and ask it to call `open_colab_browser_connection`.
+2. Sign in and approve the connection in Colab. Keep the tab open.
+3. Ask the agent to list the notebook tools before editing a cell.
 
-# Issues & Discussions
+Call `colab_status` to check the browser connection without opening a tab.
+If setup takes longer than 60 seconds, check the status and retry the connection
+if it returns false. A connected browser does not guarantee a running kernel.
+After an interrupted execution, check the notebook output before repeating it.
 
-We are using GitHub [discussions](https://github.com/googlecolab/colab-mcp/discussions) as the
-place for issue discussion and feature requests. As discussions mature into action items, we
-will add those items as issues. This helps us ensure that issues in the issue tracker are
-well-understood, deduplicated, and actionable. For these reasons, **please do <u>NOT</u> open
-issues directly.** 
+## Development
 
-# Contributing 
-We unfortunately don't have the bandwidth to support review of external contributions, and we 
-don't want user PRs to languish, so we aren't accepting any external contributions right now.
-
-If you have a great idea or pain point, we would love to hear about it on our 
-[discussions](https://github.com/googlecolab/colab-mcp/discussions) page - the preferred place 
-for issue discussion and feature requests.
-
-# Internal - For Colab Developers
-
-### Prerequisites
-
-- `uv` is required (`pip install uv`)
-- Configure git hooks to run repo presubmits
-
-```shell
-git config core.hooksPath .githooks
+```sh
+uv sync --locked
+uv run pytest -q
+uv run ruff check src tests
 ```
 
-### Gemini CLI setup
+### Local Gemini CLI setup
 
 ```
 ...
@@ -66,7 +51,7 @@ git config core.hooksPath .githooks
       "command": "uv",
       "args": ["run", "colab-mcp"],
       "cwd": "/path/to/github/colab-mcp",
-      "timeout": 30000
+      "timeout": 90000
     }
   }
 ...

@@ -219,3 +219,16 @@ async def test_token_in_url():
 
         assert not server.connection_live.is_set()
         assert not server.connection_lock.locked()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("query", ["access_token={token}extra", "access_token={token}&access_token=x"])
+async def test_requires_one_exact_token(query):
+    async with ColabWebSocketServer() as server:
+        with pytest.raises(websockets.exceptions.InvalidStatus) as exc:
+            await websockets.connect(
+                f"ws://localhost:{server.port}/?{query.format(token=server.token)}",
+                origin="https://colab.google.com",
+                subprotocols=["mcp"],
+            )
+        assert exc.value.response.status_code == 401

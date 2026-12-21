@@ -58,22 +58,15 @@ class ColabProxyClient:
         self.wss = wss
         self.stubbed_mcp_client = Client(FastMCP())
         self.proxy_mcp_client: Client | None = None
-        self._exit_stack = AsyncExitStack()
-        self._start_task = None
+        self._ready = asyncio.Event()
+        self.wss.run_session = self.run_session
 
     def is_connected(self):
         return self.wss.connection_live.is_set() and self.proxy_mcp_client is not None
 
     async def await_proxy_connection(self):
         with contextlib.suppress(asyncio.TimeoutError):
-            # wait for the connection to be live and for the proxy client to fully initialize
-            connection_tasks = asyncio.gather(
-                self.wss.connection_live.wait(), self._start_task
-            )
-            await asyncio.wait_for(
-                connection_tasks,
-                timeout=UI_CONNECTION_TIMEOUT,
-            )
+            await asyncio.wait_for(self._ready.wait(), timeout=UI_CONNECTION_TIMEOUT)
 
     def client_factory(self):
         if self.is_connected():
@@ -81,20 +74,16 @@ class ColabProxyClient:
         # return a client mapped to a stubbed mcp server if there is no session proxy
         return self.stubbed_mcp_client
 
-    async def _start_proxy_client(self):
-        # blocks until a websocket connection is made successfully
-        self.proxy_mcp_client = await self._exit_stack.enter_async_context(
-            Client(ColabTransport(self.wss))
-        )
-
-    async def __aenter__(self):
-        self._start_task = asyncio.create_task(self._start_proxy_client())
-        return self
-
-    async def __aexit__(self, exc_type, exc_val, exc_tb):
-        if self._start_task:
-            self._start_task.cancel()
-        await self._exit_stack.aclose()
+    async def run_session(self):
+        # The socket handler cancels this task on disconnect, including during setup.
+        async with Client(ColabTransport(self.wss)) as client:
+            self.proxy_mcp_client = client
+            self._ready.set()
+            try:
+                await asyncio.Future()
+            finally:
+                self._ready.clear()
+                self.proxy_mcp_client = None
 
 
 class ColabProxyMiddleware(Middleware):
@@ -127,7 +116,7 @@ class ColabProxyMiddleware(Middleware):
         result = await call_next(context)
         if context.message.name != INJECTED_TOOL_NAME:
             return result
-        if self.proxy_client.is_connected():
+        if result.structured_content == {"result": True}:
             return result
         # if the tool call was for open_colab_browser_connection and there is no existing connection, try to await full connection
         await context.fastmcp_context.report_progress(
@@ -165,10 +154,17 @@ async def check_session_proxy_tool_fn(ctx: Context = CurrentContext()) -> bool:
     port = ctx.get_state(PROXY_PORT_KEY)
     if fe_connected:
         return True
-    webbrowser.open_new(
-        f"{COLAB}{SCRATCH_PATH}#mcpProxyToken={token}&mcpProxyPort={port}"
-    )
+    url = f"{COLAB}{SCRATCH_PATH}#mcpProxyToken={token}&mcpProxyPort={port}"
+    if not await asyncio.to_thread(webbrowser.open_new, url):
+        raise RuntimeError(
+            "Could not open Colab. Check your default browser and retry."
+        )
     return False
+
+
+async def colab_status(ctx: Context = CurrentContext()) -> bool:
+    """Check whether Colab is connected without opening a browser. If false, call open_colab_browser_connection."""
+    return ctx.get_state(FE_CONNECTED_KEY)
 
 
 check_session_proxy_tool = Tool.from_function(
@@ -188,9 +184,7 @@ class ColabSessionProxy:
 
     async def start_proxy_server(self):
         self.wss = await self._exit_stack.enter_async_context(ColabWebSocketServer())
-        proxy_client = await self._exit_stack.enter_async_context(
-            ColabProxyClient(self.wss)
-        )
+        proxy_client = ColabProxyClient(self.wss)
         self.proxy_server = FastMCPProxy(
             client_factory=proxy_client.client_factory,
             instructions="Connects to a user's Google Colab session in a browser and allows for interactions with their Google Colab notebook",
@@ -198,7 +192,9 @@ class ColabSessionProxy:
         # ColabProxyMiddleware must be first because it sets the fe_connected state
         self.middleware.append(ColabProxyMiddleware(proxy_client))
         self.middleware.append(
-            ToolInjectionMiddleware(tools=[check_session_proxy_tool])
+            ToolInjectionMiddleware(
+                tools=[check_session_proxy_tool, Tool.from_function(fn=colab_status)]
+            )
         )
 
     async def cleanup(self):
