@@ -13,6 +13,8 @@
 # limitations under the License.
 
 import argparse
+from importlib.metadata import version
+from .cli import doctor, install
 import asyncio
 import datetime
 import logging
@@ -51,7 +53,7 @@ def parse_args(v):
         help="if set, use this directory as a location for logfiles (if unset, will log to %s/colab-mcp-logs/)"
         % tempfile.gettempdir(),
         action="store",
-        default=tempfile.mkdtemp(prefix="colab-mcp-logs-"),
+        default=None,
     )
     parser.add_argument(
         "-p",
@@ -60,12 +62,25 @@ def parse_args(v):
         action="store_true",
         default=True,
     )
+    parser.add_argument("--version", action="version", version=version("colab-mcp"))
+    commands = parser.add_subparsers(dest="command")
+    commands.add_parser("doctor")
+    for command in ("install", "update", "rollback"):
+        sub = commands.add_parser(command)
+        sub.add_argument("client", choices=["claude", "codex"])
+        sub.add_argument(
+            "--ref", required=command == "rollback", default="v" + version("colab-mcp")
+        )
     return parser.parse_args(v)
 
 
 async def main_async():
     args = parse_args(sys.argv[1:])
-    init_logger(args.log)
+    if args.command == "doctor":
+        return await doctor()
+    if args.command:
+        return install(args.client, args.ref)
+    init_logger(args.log or tempfile.mkdtemp(prefix="colab-mcp-logs-"))
 
     if args.enable_proxy:
         logging.info("enabling session proxy tools")
