@@ -22,6 +22,6 @@ def test_install(tmp_path, monkeypatch):
             1
         ].endswith("@v2.0.0")
         install("codex", "v2.0.0")
-        assert run.call_args.args[0][:3] == ["codex", "mcp", "add"]
+        assert run.call_args.args[0][1:3] == ["mcp", "add"]
         with pytest.raises(SystemExit):
             install("claude", "main")

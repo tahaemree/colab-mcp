@@ -16,8 +16,10 @@ CHUNK = 2 * 1024 * 1024
 def local_path(path, folder=False):
     root = (Path.home() / "Downloads" / "ColabUploads").resolve()
     source = (root / path).resolve()
-    if not source.is_relative_to(root) or not (
-        source.is_dir() if folder else source.is_file()
+    if (
+        not source.is_relative_to(root)
+        or (folder and source == root)
+        or not (source.is_dir() if folder else source.is_file())
     ):
         raise ToolError(f"Choose an item in {root}.")
     return source
@@ -122,7 +124,7 @@ print(json.dumps(True))""",
         )
         return dict(summary, status="uploaded", resumed_bytes=initial)
 
-    async def _folder(self, path, ctx, drive, sync, replace):
+    async def _folder(self, path, ctx, drive, replace):
         client = self.client()
         folder = local_path(path, True)
         counts = {"uploaded": 0, "unchanged": 0, "conflict": 0}
@@ -135,7 +137,7 @@ print(json.dumps(True))""",
             ):
                 continue
             name = source.relative_to(folder.parent).as_posix()
-            result = await self._upload(client, source, ctx, drive, name, sync, replace)
+            result = await self._upload(client, source, ctx, drive, name, True, replace)
             counts[result["status"]] += 1
             if result["status"] == "conflict":
                 conflicts.append(name)
@@ -145,7 +147,7 @@ print(json.dumps(True))""",
         self, path: str, drive: bool = False, ctx: Context = CurrentContext()
     ) -> dict:
         """Upload a staged folder recursively. Skip identical files and report conflicts."""
-        return await self._folder(path, ctx, drive, True, False)
+        return await self._folder(path, ctx, drive, False)
 
     async def sync_folder(
         self,
@@ -155,7 +157,7 @@ print(json.dumps(True))""",
         ctx: Context = CurrentContext(),
     ) -> dict:
         """One-way upload. Set replace=true to update changed remote files. Never deletes extras."""
-        return await self._folder(path, ctx, drive, True, replace)
+        return await self._folder(path, ctx, drive, replace)
 
     async def list_files(
         self, path: str = "/content", offset: int = 0, limit: int = 50

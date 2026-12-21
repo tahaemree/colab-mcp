@@ -40,7 +40,16 @@ def install(client, ref):
     subprocess.run(["uvx", *args, "--help"], check=True, stdout=subprocess.DEVNULL)
     if client == "codex":
         subprocess.run(
-            ["codex", "mcp", "add", "colab-mcp", "--", "uvx", *args], check=True
+            [
+                shutil.which("codex") or "codex",
+                "mcp",
+                "add",
+                "colab-mcp",
+                "--",
+                "uvx",
+                *args,
+            ],
+            check=True,
         )
         return
     path = Path.home() / ".claude.json"
@@ -49,7 +58,17 @@ def install(client, ref):
     entry = cfg.get("mcpServers", {}).get("colab-mcp")
     if entry is None:
         subprocess.run(
-            ["claude", "mcp", "add", "-s", "user", "colab-mcp", "--", "uvx", *args],
+            [
+                shutil.which("claude") or "claude",
+                "mcp",
+                "add",
+                "-s",
+                "user",
+                "colab-mcp",
+                "--",
+                "uvx",
+                *args,
+            ],
             check=True,
         )
         return
@@ -64,9 +83,17 @@ def install(client, ref):
         return
     backup = path.with_name(".claude-colab-previous.json")
     backup.write_text(json.dumps(entry["args"]), encoding="utf8")
+    previous = entry["args"]
     entry["args"] = args
+    updated = json.dumps(cfg, ensure_ascii=False, indent=2).encode()
+    if len(previous) == 3 and previous[0] == "--from" and previous[2] == "colab-mcp":
+        patched = raw.replace(
+            json.dumps(previous[1]).encode(), json.dumps(args[1]).encode(), 1
+        )
+        if json.loads(patched) == cfg:
+            updated = patched
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
-        tmp.write(json.dumps(cfg, ensure_ascii=False, indent=2).encode())
+        tmp.write(updated)
     try:
         if path.read_bytes() != raw:
             raise SystemExit("Configuration changed during install. Retry.")

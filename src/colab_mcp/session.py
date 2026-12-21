@@ -167,6 +167,8 @@ class ColabProxyClient:
                 if not ids or not self.last_probe
                 else self.last_probe[2] == ids,
             )
+            if client is not self.proxy_mcp_client:
+                raise ToolError("Session changed during probe. Check status again.")
             self.last_probe = probe
         return info
 
@@ -320,6 +322,7 @@ class ColabSessionProxy(Middleware):
         self.sessions = {}
         self.active = "default"
         self.session_lock = asyncio.Lock()
+        self.monitor = None
         self.middleware = []
 
     @property
@@ -388,7 +391,7 @@ class ColabSessionProxy(Middleware):
                 )
                 self.sessions[name] = (client, tools, stack)
             self.active = name
-            if hasattr(self, "monitor"):
+            if self.monitor is not None:
                 self.monitor.proxy_client = self.proxy_client
             return dict(active=name, connected=self.proxy_client.is_connected())
 

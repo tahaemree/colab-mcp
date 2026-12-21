@@ -21,3 +21,7 @@ def test_incremental(tmp_path, monkeypatch):
     b = remote.read_log("job", a["next_offset"], 3)
     assert a["text"] + b["text"] == "a\nbb\n"
     assert remote.read_log("job", b["next_offset"], 3)["text"] == ""
+
+
+def test_final_frame_precedes_end():
+    assert logs.summary("out_time=00:00:01.9\nprogress=end\n", 2)["percent"] == 100

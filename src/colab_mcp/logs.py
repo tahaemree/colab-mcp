@@ -31,6 +31,8 @@ def summary(text, duration=None):
                 result["eta_seconds"] = round(
                     max(0, duration - elapsed) / result["speed"], 1
                 )
+    if re.search(r"(?m)^progress=end\s*$", text):
+        result.update(percent=100.0, eta_seconds=0.0, progress_end=True)
     return result
 
 
