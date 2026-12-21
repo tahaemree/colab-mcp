@@ -65,16 +65,12 @@ class TestColabProxyMiddleware:
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         mock_proxy_client.is_connected.return_value = True
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.set_state = Mock()
         context.fastmcp_context.send_tool_list_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
-        context.fastmcp_context.set_state.assert_any_call("fe_connected", True)
-        context.fastmcp_context.set_state.assert_any_call("proxy_token", "test-token")
-        context.fastmcp_context.set_state.assert_any_call("proxy_port", 1234)
         assert middleware.last_message_connected is True
         context.fastmcp_context.send_tool_list_changed.assert_called_once()
 
@@ -85,14 +81,12 @@ class TestColabProxyMiddleware:
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         mock_proxy_client.is_connected.return_value = False
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.set_state = Mock()
         context.fastmcp_context.send_tool_list_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
-        context.fastmcp_context.set_state.assert_any_call("fe_connected", False)
         assert middleware.last_message_connected is False
         context.fastmcp_context.send_tool_list_changed.assert_called_once()
 
@@ -102,77 +96,14 @@ class TestColabProxyMiddleware:
         mock_proxy_client.is_connected.return_value = True
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.set_state = Mock()
         context.fastmcp_context.send_tool_list_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
-        context.fastmcp_context.set_state.assert_any_call("fe_connected", True)
         assert middleware.last_message_connected is True
         context.fastmcp_context.send_tool_list_changed.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_on_call_tool_await_connection(self, mock_proxy_client):
-        middleware = session.ColabProxyMiddleware(mock_proxy_client)
-        context = Mock()
-        context.fastmcp_context.report_progress = AsyncMock()
-        context.message.name = session.INJECTED_TOOL_NAME
-        mock_proxy_client.is_connected.return_value = True
-        mock_proxy_client.await_proxy_connection = AsyncMock()
-        call_next = AsyncMock()
-
-        result = await middleware.on_call_tool(context, call_next)
-
-        mock_proxy_client.await_proxy_connection.assert_called_once()
-        context.fastmcp_context.report_progress.assert_called()
-        assert result.structured_content == {"result": True}
-
-    @pytest.mark.asyncio
-    async def test_on_call_tool_timeout(self, mock_proxy_client):
-        middleware = session.ColabProxyMiddleware(mock_proxy_client)
-        context = Mock()
-        context.fastmcp_context.report_progress = AsyncMock()
-        context.message.name = session.INJECTED_TOOL_NAME
-        mock_proxy_client.is_connected.return_value = False
-        mock_proxy_client.await_proxy_connection = AsyncMock()
-        call_next = AsyncMock()
-
-        result = await middleware.on_call_tool(context, call_next)
-
-        mock_proxy_client.await_proxy_connection.assert_called_once()
-        assert result.structured_content == {"result": False}
-
-
-class TestCheckSessionProxyToolFn:
-    @pytest.mark.asyncio
-    async def test_connected(self):
-        ctx = Mock()
-        ctx.get_state.side_effect = (
-            lambda k: True if k == session.FE_CONNECTED_KEY else None
-        )
-        assert await session.check_session_proxy_tool_fn(ctx) is True
-
-    @pytest.mark.asyncio
-    async def test_disconnected(self, mock_webbrowser):
-        ctx = Mock()
-
-        def get_state(k):
-            if k == session.FE_CONNECTED_KEY:
-                return False
-            if k == session.PROXY_TOKEN_KEY:
-                return "test-token"
-            if k == session.PROXY_PORT_KEY:
-                return 1234
-            return None
-
-        ctx.get_state.side_effect = get_state
-        assert await session.check_session_proxy_tool_fn(ctx) is False
-        mock_webbrowser.assert_called_once()
-        args, _ = mock_webbrowser.call_args
-        assert "mcpProxyToken=test-token" in args[0]
-        assert "mcpProxyPort=1234" in args[0]
 
 
 class TestColabProxyClient:
@@ -262,12 +193,34 @@ class TestColabSessionProxy:
 
 
 @pytest.mark.asyncio
-async def test_browser_launch_failure(mock_webbrowser):
+async def test_browser_launch_failure(mock_webbrowser, mock_wss):
     mock_webbrowser.return_value = False
-    ctx = Mock()
-    ctx.get_state.return_value = False
-    with pytest.raises(RuntimeError, match="default browser"):
-        await session.check_session_proxy_tool_fn(ctx)
+    client = session.ColabProxyClient(mock_wss)
+    assert (await client.open_colab_browser_connection())["reason"] == "browser_failed"
+
+
+@pytest.mark.asyncio
+async def test_manual_url(mock_webbrowser, mock_wss):
+    client = session.ColabProxyClient(mock_wss)
+    result = await client.open_colab_browser_connection("abc", url_only=True)
+    assert result["reason"] == "manual_link"
+    assert "/drive/abc#mcpProxyToken=test-token&mcpProxyPort=1234" in result["url"]
+    mock_webbrowser.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_timeout_and_busy(mock_webbrowser, mock_wss):
+    client = session.ColabProxyClient(mock_wss)
+    assert (await client.open_colab_browser_connection(timeout=0.01))[
+        "reason"
+    ] == "timeout"
+    mock_wss.connection_live.set()
+    client.proxy_mcp_client = Mock()
+    assert (await client.open_colab_browser_connection("abc"))[
+        "reason"
+    ] == "another_notebook_connected"
+    assert (await client.open_colab_browser_connection())["result"]
+    mock_webbrowser.assert_called_once()
 
 
 @pytest.mark.asyncio
@@ -282,7 +235,7 @@ async def test_status_without_browser(mock_webbrowser):
         async with session.Client(app) as client:
             assert "colab_status" in {tool.name for tool in await client.list_tools()}
             result = await client.call_tool("colab_status")
-            assert result.structured_content == {"result": False}
+            assert result.structured_content["result"] is False
             mock_webbrowser.assert_not_called()
     finally:
         await proxy.cleanup()

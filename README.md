@@ -67,3 +67,13 @@ uv run ruff check src tests
   }
 ...
 ```
+
+## Connection and runtime tools
+
+- `open_colab_browser_connection` accepts `timeout` in seconds (0–600), `notebook`, `url_only` and `auto_reconnect`. Read `result` and `reason`. In URL-only mode open the private link in your preferred browser. Never share this token-bearing URL.
+- On disconnect, the default mode waits five seconds and tries reopening the same URL once. Colab may ask for confirmation. No code is replayed. Set `auto_reconnect=false` while connected before intentionally closing the tab. Manual links never reopen automatically.
+- `colab_status` reports the requested path, not a verified tab ID. Set `probe_runtime=true` to run a Python hardware check that may start a runtime.
+- `run_background(cmd)` launches a detached Bash process on Colab and returns a PID and log path. Use `tail_log(path, lines=40)` to read up to 500 lines from the final 32 KiB. Jobs depend on the lifetime of the runtime.
+- `upload_file(path)` accepts a filename under `~/Downloads/ColabUploads`. It transfers 2 MiB chunks, verifies SHA-256 and publishes to `/content` without overwriting. Increase your client timeout for large transfers. Interrupted transfers may leave partial files.
+
+Use a private Python notebook. Runtime helpers insert and remove temporary code cells. Commands, outputs and uploaded data may persist in notebook history.

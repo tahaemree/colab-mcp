@@ -38,7 +38,7 @@ Eski sürüme dönmek için yedeklediğin kaydı geri yükle ve istemciyi yenide
 
 > https://colab.research.google.com/github/tensorflow/docs/blob/master/site/en/tutorials/quickstart/beginner.ipynb defterine bağlan ve ilk hücreyi oku.
 
-Parametreyi boş bırakırsan geçici defter açılır. Başka bir deftere geçmek için önce bağlı sekmeyi kapat.
+Parametreyi boş bırakırsan geçici defter açılır. Başka bir deftere geçmek için önce otomatik yeniden bağlanmayı devre dışı bırakıp bağlı sekmeyi kapat.
 
 ## Uzun süren hücreler
 
@@ -47,3 +47,18 @@ Parametreyi boş bırakırsan geçici defter açılır. Başka bir deftere geçm
 3. `cell_run_status` aracına aynı `run_id` değerini ver. `pending` sırada bekleme ve çalışma süresini kapsar. `completed` veya `error` durumunda çıktı da döner. `unknown` durumunda defteri kontrol et.
 
 Her bağlantıda yalnızca son takip edilen çalıştırma tutulur. Bağlantı kesilince takip sona erer. Kod Colab’da çalışmaya devam edebilir.
+
+## Bağlantı seçenekleri ve çalışma ortamı
+
+- `open_colab_browser_connection(url_only=true)` tarayıcı açmadan özel bağlantıyı döndürür. İstediğin tarayıcıya yapıştır. Bağlantı erişim anahtarı içerir. Başkalarıyla paylaşma. Bu modda otomatik sekme açılmaz.
+- `timeout` saniye cinsindendir (0–600, varsayılan 60). Yanıtta `result` ve `reason` vardır. Örneğin `timeout`, `browser_failed`, `connection_in_progress` ve `another_notebook_connected` farklı durumlardır. Zaman aşımı sonrasında tekrar denemeden önce durumu kontrol et.
+- `colab_status()` bağlı olup olmadığını, bağlantı kimliğini ve istenen defter yolunu gösterir. Colab tarayıcı sekmesinin kimliğini bildirmez. `colab_status(probe_runtime=true)` geçici bir Python hücresinde donanımı sorgular. Çalışma ortamı başlatabilir.
+- Bağlantı kopunca sunucu 5 saniye bekler. Sekme kendisi bağlanmazsa varsayılan tarayıcıda aynı adresi bir kez açmayı dener. Colab tekrar onay isteyebilir. Hücreler otomatik çalıştırılmaz. Sekmeyi bilerek kapatmadan önce bağlıyken `open_colab_browser_connection(auto_reconnect=false)` çağır.
+
+## Arka plan işleri ve dosyalar
+
+Bu araçlar Python defterinde geçici kod hücreleri oluşturur ve işlem sonunda bunları kaldırır. Hücreler defter geçmişinde kalabilir. Özel bir defter kullan. Komutlara parola veya erişim anahtarı yazma.
+
+- `run_background(cmd="sleep 3; echo tamam")` Colab makinesinde ayrı bir Bash işlemi başlatır. İşlem numarası ve günlük yolu döner. Çalışma ortamının silinmesi veya yeniden başlatılması işi sonlandırabilir.
+- `tail_log(path="/content/...", lines=40)` son 32 KiB içinden en fazla 500 satır okur.
+- Bilgisayarındaki `Downloads/ColabUploads` klasörüne dosyayı koy. `upload_file(path="video.mp4")` ile 2 MiB parçalar halinde gönder. Araç SHA-256 doğrulaması yapar ve mevcut dosyanın üzerine yazmaz. Sonuç `/content/video.mp4` konumundadır. Çok büyük dosyalar için istemcinin araç zaman aşımını artır. Kesinti durumunda eksik `/content/.upload-*` dosyası kalabilir.

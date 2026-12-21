@@ -24,24 +24,17 @@ from fastmcp import Client
 from fastmcp.exceptions import ToolError
 from colab_mcp.offline import offline_tools
 from fastmcp.client.transports import ClientTransport
-from fastmcp.dependencies import CurrentContext
-from fastmcp.server.context import Context
+from colab_mcp.runtime import RuntimeTools
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.server.middleware.tool_injection import ToolInjectionMiddleware
 from fastmcp.server.proxy import FastMCPProxy
-from fastmcp.tools.tool import Tool, ToolResult
+from fastmcp.tools.tool import Tool
 from mcp.client.session import ClientSession
-from mcp.types import TextContent
 import webbrowser
 
 from colab_mcp.websocket_server import ColabWebSocketServer, COLAB, SCRATCH_PATH
 
 UI_CONNECTION_TIMEOUT = 60.0  # secs
-
-FE_CONNECTED_KEY = "fe_connected"
-PROXY_TOKEN_KEY = "proxy_token"
-PROXY_PORT_KEY = "proxy_port"
-INJECTED_TOOL_NAME = "open_colab_browser_connection"
 
 
 class ColabTransport(ClientTransport):
@@ -68,6 +61,86 @@ class ColabProxyClient:
         self.wss.run_session = self.run_session
         self.run_task: asyncio.Task | None = None
         self.run_info = {}
+        self.runtime = RuntimeTools(self)
+        self.target = None
+        self.connection_id = None
+        self.reconnect_task = None
+        self.auto_reconnect = False
+        self.connect_lock = asyncio.Lock()
+
+    def connection_url(self):
+        return f"{COLAB}{self.target}#mcpProxyToken={self.wss.token}&mcpProxyPort={self.wss.port}"
+
+    async def open_colab_browser_connection(
+        self,
+        notebook: str | None = None,
+        timeout: float = UI_CONNECTION_TIMEOUT,
+        url_only: bool = False,
+        auto_reconnect: bool = True,
+    ) -> dict:
+        """Connect using a Drive ID or Colab URL. Omit for scratchpad. url_only returns a private link for any browser without opening one. Timeout in seconds."""
+        path = notebook_path(notebook)
+        if not 0 <= timeout <= 600:
+            raise ToolError("Timeout must be between 0 and 600 seconds.")
+        if self.is_connected():
+            if notebook is not None and path != self.target:
+                return {
+                    "result": False,
+                    "reason": "another_notebook_connected",
+                    "target": self.target,
+                }
+            self.auto_reconnect = auto_reconnect and not url_only
+            return {
+                "result": True,
+                "reason": "already_connected",
+                "target": self.target,
+            }
+        if self.connect_lock.locked() or self.wss.connection_live.is_set():
+            return {"result": False, "reason": "connection_in_progress"}
+        async with self.connect_lock:
+            self.cancel_reconnect()
+            self.target = path
+            self.auto_reconnect = auto_reconnect and not url_only
+            url = self.connection_url()
+            if url_only:
+                return {"result": False, "reason": "manual_link", "url": url}
+            try:
+                opened = await asyncio.to_thread(webbrowser.open_new, url)
+            except (OSError, webbrowser.Error):
+                opened = False
+            if not opened:
+                return {"result": False, "reason": "browser_failed"}
+            await self.await_proxy_connection(timeout)
+            connected = self.is_connected()
+            return {
+                "result": connected,
+                "reason": "connected" if connected else "timeout",
+                "target": path,
+            }
+
+    def cancel_reconnect(self):
+        if self.reconnect_task:
+            self.reconnect_task.cancel()
+            self.reconnect_task = None
+
+    async def reopen(self):
+        # Give a reloading tab priority. Never replay a cell or a shell command.
+        await asyncio.sleep(5)
+        if not self.wss.connection_live.is_set() and self.auto_reconnect:
+            with contextlib.suppress(OSError, webbrowser.Error):
+                await asyncio.to_thread(webbrowser.open_new, self.connection_url())
+
+    async def colab_status(self, probe_runtime: bool = False) -> dict:
+        """Report connection and requested notebook path, not a verified browser tab ID. probe_runtime runs a temporary Python cell to detect GPU/CPU."""
+        info = {
+            "result": self.is_connected(),
+            "connection_id": self.connection_id,
+            "target": self.target,
+            "auto_reconnect": self.auto_reconnect,
+        }
+        if probe_runtime and info["result"]:
+            info["runtime"] = await self.runtime.hardware()
+        return info
 
     async def start_cell_run(self, cellId: str) -> dict:
         """Start one long cell run. Poll cell_run_status with its run_id. Never retry blindly."""
@@ -120,9 +193,9 @@ class ColabProxyClient:
     def is_connected(self):
         return self.wss.connection_live.is_set() and self.proxy_mcp_client is not None
 
-    async def await_proxy_connection(self):
+    async def await_proxy_connection(self, timeout=UI_CONNECTION_TIMEOUT):
         with contextlib.suppress(asyncio.TimeoutError):
-            await asyncio.wait_for(self._ready.wait(), timeout=UI_CONNECTION_TIMEOUT)
+            await asyncio.wait_for(self._ready.wait(), timeout=timeout)
 
     def client_factory(self):
         if self.is_connected():
@@ -132,19 +205,24 @@ class ColabProxyClient:
 
     async def run_session(self):
         # The socket handler cancels this task on disconnect, including during setup.
+        self.cancel_reconnect()
         async with Client(ColabTransport(self.wss)) as client:
+            self.connection_id = uuid4().hex
             self.proxy_mcp_client = client
             self._ready.set()
             try:
                 await asyncio.Future()
             finally:
                 self._ready.clear()
+                self.connection_id = None
                 self.proxy_mcp_client = None
                 if self.run_task:
                     self.run_task.cancel()
                     await asyncio.gather(self.run_task, return_exceptions=True)
                     self.run_task = None
                     self.run_info = {}
+                if self.auto_reconnect and self.target:
+                    self.reconnect_task = asyncio.create_task(self.reopen())
 
 
 class ColabProxyMiddleware(Middleware):
@@ -157,12 +235,6 @@ class ColabProxyMiddleware(Middleware):
         Check for a change to Colab session connectivity on any communication with this MCP server and
         notify the client when the connectivity status has changed.
         """
-        context.fastmcp_context.set_state(
-            FE_CONNECTED_KEY, self.proxy_client.is_connected()
-        )
-        context.fastmcp_context.set_state(PROXY_TOKEN_KEY, self.proxy_client.wss.token)
-        context.fastmcp_context.set_state(PROXY_PORT_KEY, self.proxy_client.wss.port)
-
         result = await call_next(context)
 
         connected = self.proxy_client.is_connected()
@@ -172,41 +244,6 @@ class ColabProxyMiddleware(Middleware):
             await context.fastmcp_context.send_tool_list_changed()
 
         return result
-
-    async def on_call_tool(self, context, call_next):
-        result = await call_next(context)
-        if context.message.name != INJECTED_TOOL_NAME:
-            return result
-        if result.structured_content == {"result": True}:
-            return result
-        # if the tool call was for open_colab_browser_connection and there is no existing connection, try to await full connection
-        await context.fastmcp_context.report_progress(
-            progress=1, total=3, message="The user is not connected to the Colab UI"
-        )
-        await context.fastmcp_context.report_progress(
-            progress=2,
-            total=3,
-            message="Waiting for user to connect in Colab - will wait for 60s",
-        )
-        await self.proxy_client.await_proxy_connection()
-        if self.proxy_client.is_connected():
-            await context.fastmcp_context.report_progress(
-                progress=3, total=3, message="The Colab UI is successfully connected!"
-            )
-            return ToolResult(
-                content=[TextContent(type="text", text="true")],
-                structured_content={"result": True},
-            )
-        else:
-            await context.fastmcp_context.report_progress(
-                progress=3,
-                total=3,
-                message="Timeout while waiting for the user to connect.",
-            )
-            return ToolResult(
-                content=[TextContent(type="text", text="false")],
-                structured_content={"result": False},
-            )
 
 
 def notebook_path(notebook: str | None) -> str:
@@ -231,38 +268,6 @@ def notebook_path(notebook: str | None) -> str:
     )
 
 
-async def check_session_proxy_tool_fn(
-    ctx: Context = CurrentContext(), notebook: str | None = None
-) -> bool:
-    fe_connected = ctx.get_state(FE_CONNECTED_KEY)
-    token = ctx.get_state(PROXY_TOKEN_KEY)
-    port = ctx.get_state(PROXY_PORT_KEY)
-    if fe_connected:
-        if notebook is not None:
-            raise ToolError(
-                "Close the connected Colab tab before selecting a notebook."
-            )
-        return True
-    url = f"{COLAB}{notebook_path(notebook)}#mcpProxyToken={token}&mcpProxyPort={port}"
-    if not await asyncio.to_thread(webbrowser.open_new, url):
-        raise RuntimeError(
-            "Could not open Colab. Check your default browser and retry."
-        )
-    return False
-
-
-async def colab_status(ctx: Context = CurrentContext()) -> bool:
-    """Check whether Colab is connected without opening a browser. If false, call open_colab_browser_connection."""
-    return ctx.get_state(FE_CONNECTED_KEY)
-
-
-check_session_proxy_tool = Tool.from_function(
-    fn=check_session_proxy_tool_fn,
-    name=INJECTED_TOOL_NAME,
-    description="Connect to Colab. Pass notebook as a Drive ID or Colab notebook URL, or omit for a scratchpad. Returns true once connected.",
-)
-
-
 class ColabSessionProxy:
     def __init__(self):
         self._exit_stack = AsyncExitStack()
@@ -278,13 +283,17 @@ class ColabSessionProxy:
             client_factory=proxy_client.client_factory,
             instructions="Connects to a user's Google Colab session in a browser and allows for interactions with their Google Colab notebook",
         )
-        # ColabProxyMiddleware must be first because it sets the fe_connected state
+        self._exit_stack.callback(proxy_client.cancel_reconnect)
+        self.proxy_client = proxy_client
         self.middleware.append(ColabProxyMiddleware(proxy_client))
         self.middleware.append(
             ToolInjectionMiddleware(
                 tools=[
-                    check_session_proxy_tool,
-                    Tool.from_function(fn=colab_status),
+                    Tool.from_function(fn=proxy_client.open_colab_browser_connection),
+                    Tool.from_function(fn=proxy_client.colab_status),
+                    Tool.from_function(fn=proxy_client.runtime.run_background),
+                    Tool.from_function(fn=proxy_client.runtime.tail_log),
+                    Tool.from_function(fn=proxy_client.runtime.upload_file),
                     Tool.from_function(fn=proxy_client.start_cell_run),
                     Tool.from_function(fn=proxy_client.cell_run_status),
                 ]
@@ -292,4 +301,6 @@ class ColabSessionProxy:
         )
 
     async def cleanup(self):
+        if hasattr(self, "proxy_client"):
+            self.proxy_client.auto_reconnect = False
         await self._exit_stack.aclose()
