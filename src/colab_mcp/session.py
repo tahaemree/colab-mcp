@@ -25,6 +25,7 @@ from fastmcp.exceptions import ToolError
 from colab_mcp.offline import offline_tools
 from fastmcp.client.transports import ClientTransport
 from colab_mcp.runtime import RuntimeTools
+from colab_mcp.jobs import Jobs
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.server.middleware.tool_injection import ToolInjectionMiddleware
 from fastmcp.server.proxy import FastMCPProxy
@@ -291,7 +292,10 @@ class ColabSessionProxy:
                 tools=[
                     Tool.from_function(fn=proxy_client.open_colab_browser_connection),
                     Tool.from_function(fn=proxy_client.colab_status),
-                    Tool.from_function(fn=proxy_client.runtime.run_background),
+                    *(
+                        Tool.from_function(fn=fn)
+                        for fn in Jobs(proxy_client.runtime).tools()
+                    ),
                     Tool.from_function(fn=proxy_client.runtime.tail_log),
                     Tool.from_function(fn=proxy_client.runtime.upload_file),
                     Tool.from_function(fn=proxy_client.start_cell_run),

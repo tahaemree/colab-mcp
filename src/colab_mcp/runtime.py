@@ -67,18 +67,6 @@ print(json.dumps(_colab_device()))
 del _colab_device""",
         )
 
-    async def run_background(self, cmd: str) -> dict:
-        """Run a shell command on Colab in a detached process. Returns PID and log path. Runtime resets kill jobs."""
-        log = f"/content/colab-{uuid4().hex}.log"
-        return await self.execute(
-            self.client(),
-            f"""import json, subprocess
-with open({log!r}, "xb") as _log:
-    _job = subprocess.Popen(["/bin/bash", "-c", {cmd!r}], stdin=subprocess.DEVNULL, stdout=_log, stderr=subprocess.STDOUT, start_new_session=True, close_fds=True)
-print(json.dumps(dict(pid=_job.pid, path={log!r})))
-del _job, _log""",
-        )
-
     async def tail_log(self, path: str, lines: int = 40) -> dict:
         """Read the last 1-500 lines (up to 32 KiB) of a Colab runtime log."""
         if not 1 <= lines <= 500:
