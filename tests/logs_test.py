@@ -3,9 +3,14 @@ from colab_mcp import logs, remote
 
 def test_ffmpeg():
     line = "Duration: 00:02:00.00\nframe= 15 fps=20 time=00:01:00.00 speed=2x"
-    assert logs.summary(line) == dict(
-        frame=15, fps=20, encoded_seconds=60, speed=2, percent=50, eta_seconds=30
-    )
+    assert logs.summary(line) == {
+        "frame": 15,
+        "fps": 20,
+        "encoded_seconds": 60,
+        "speed": 2,
+        "percent": 50,
+        "eta_seconds": 30,
+    }
     assert logs.summary("out_time=00:00:10.0\nspeed=0x") == {
         "encoded_seconds": 10,
         "speed": 0,

@@ -1,4 +1,4 @@
-# Colab MCP 2.0 Türkçe rehber
+# Colab MCP 2.0.1 Türkçe rehber
 
 [31 araç ve örnekler](TOOLS.md) · [Sürüm notları](CHANGELOG.md) · [English](README.md)
 
@@ -11,14 +11,14 @@ Git ve [uv](https://docs.astral.sh/uv/) kurulu olmalı. Kullandığın istemcini
 **Claude Code**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install claude
 claude mcp get colab-mcp
 ```
 
 **Codex**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install codex
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install codex
 codex mcp get colab-mcp
 ```
 
@@ -29,7 +29,7 @@ codex mcp get colab-mcp
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.0", "colab-mcp"]
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.1", "colab-mcp"]
     }
   }
 }
@@ -57,9 +57,9 @@ Bağlantı kopunca sunucu beş saniye bekler ve aynı adresi bir kez yeniden aç
 ## Tanılama, güncelleme ve geri dönüş
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp doctor
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp update claude --ref v2.0.0
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp rollback claude --ref 61295ed5c08bdc0635b7c6ba6364f13025c3c69f
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp update claude --ref v2.0.1
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp rollback claude --ref v2.0.0
 ```
 
 Codex için `claude` yerine `codex` yaz. Sürüm etiketi veya tam commit kimliği kullan. Claude Code’un önceki argümanları `~/.claude-colab-previous.json` dosyasına yedeklenir. Güncellemeden sonra istemciyi yeniden başlat. `doctor` Git, uvx, istemci yolları ve yerel dinleme bağlantısını sınar. Bağlantı hâlâ kurulamıyorsa doğru sekmeyi, Colab onay penceresini ve tarayıcının yerel ağ iznini kontrol et.

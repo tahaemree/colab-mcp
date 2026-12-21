@@ -12,22 +12,24 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-import anyio
-from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
 import asyncio
 import logging
-import mcp.types as types
-from mcp.shared.message import SessionMessage
-from pydantic_core import ValidationError
 import secrets
 from urllib.parse import parse_qs, urlsplit
+
+import anyio
 import websockets
+from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
+from mcp.shared.message import SessionMessage
+from mcp.types.jsonrpc import jsonrpc_message_adapter
+from pydantic import ValidationError
 from websockets.asyncio.server import ServerConnection
 from websockets.datastructures import Headers
 from websockets.exceptions import ConnectionClosed
 from websockets.http11 import Request, Response
 from websockets.typing import Subprotocol
 
+logger = logging.getLogger(__name__)
 
 COLAB = "https://colab.research.google.com"
 COLAB_ALT_DOMAIN = "https://colab.google.com"
@@ -68,7 +70,7 @@ class ColabWebSocketServer:
         """Listens to the socket and puts messages into the read stream."""
         async for msg in websocket:
             try:
-                client_message = types.JSONRPCMessage.model_validate_json(msg)
+                client_message = jsonrpc_message_adapter.validate_json(msg)
             except ValidationError as exc:
                 await self._read_stream_writer.send(exc)
                 continue
@@ -116,7 +118,7 @@ class ColabWebSocketServer:
         Validates Origin and ensures single-client exclusivity.
         """
         if self.connection_lock.locked():
-            logging.warning(
+            logger.warning(
                 f"Connection rejected: {websocket.remote_address}. A client is already connected"
             )
             await websocket.close(code=1013, reason="Server is busy")
@@ -136,7 +138,7 @@ class ColabWebSocketServer:
                 for task in done:
                     task.result()
             except ConnectionClosed:
-                logging.info("Colab frontend disconnected")
+                logger.info("Colab frontend disconnected")
             finally:
                 self.connection_live.clear()
                 for task in tasks:
@@ -157,11 +159,11 @@ class ColabWebSocketServer:
             process_request=self._validate_authorization,
         )
         self.port = self._server.sockets[0].getsockname()[1]
-        logging.info(f"Starting WebSocket server on ws://{self.host}:{self.port}")
+        logger.info(f"Starting WebSocket server on ws://{self.host}:{self.port}")
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
-        logging.info("Closing WebSocket server")
+        logger.info("Closing WebSocket server")
         if self._server:
             self._server.close()
             await self._server.wait_closed()

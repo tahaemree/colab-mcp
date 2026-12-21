@@ -1,4 +1,4 @@
-# Colab MCP 2.0
+# Colab MCP 2.0.1
 
 [Türkçe rehber](README.tr.md) · [31 tools and examples](TOOLS.md) · [Release notes](CHANGELOG.md)
 
@@ -9,8 +9,8 @@ This independent fork of [Google Colab MCP](https://github.com/googlecolab/colab
 Install Git and [uv](https://docs.astral.sh/uv/). Choose **one** command for your client. Restart the client afterwards.
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install claude
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp install codex
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install codex
 ```
 
 Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Cursor**, merge this entry into `~/.cursor/mcp.json`. For **Gemini CLI**, merge it into `~/.gemini/settings.json`. Preserve existing settings and avoid duplicate entries.
@@ -20,7 +20,7 @@ Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Curso
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.0", "colab-mcp"]
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.1", "colab-mcp"]
     }
   }
 }
@@ -36,9 +36,9 @@ Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Curso
 ## Maintenance
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp doctor
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp update claude --ref v2.0.0
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.0 colab-mcp rollback claude --ref 61295ed5c08bdc0635b7c6ba6364f13025c3c69f
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp update claude --ref v2.0.1
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp rollback claude --ref v2.0.0
 ```
 
 Replace `claude` with `codex` for Codex. Update and rollback accept a release tag or 40-character commit ID. Claude upgrades save the previous arguments in `~/.claude-colab-previous.json`. The doctor checks Git, uvx, client paths and local listening. If local checks pass but connection times out, confirm the dialog in the right browser, check local network permissions and retry after checking status. No job is replayed on reconnect.
@@ -46,7 +46,7 @@ Replace `claude` with `codex` for Codex. Update and rollback accept a release ta
 ## Development
 
 ```sh
-uv sync --locked --python 3.13
+uv sync --locked
 uv run pytest -q
 uv run ruff check src tests
 uv run colab-mcp doctor

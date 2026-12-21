@@ -13,30 +13,31 @@
 # limitations under the License.
 
 import asyncio
-from collections.abc import AsyncIterator
 import contextlib
-from contextlib import AsyncExitStack
-import re
 import json
+import re
+import secrets
 import time
+import webbrowser
+from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from urllib.parse import urlsplit
 from uuid import uuid4
-from fastmcp import Client
-from fastmcp.exceptions import ToolError
-from colab_mcp.offline import offline_tools
+
+from fastmcp import Client, FastMCP
 from fastmcp.client.transports import ClientTransport
-from colab_mcp.runtime import RuntimeTools
-from colab_mcp.jobs import Jobs
-from colab_mcp.browser import Browser, launch
-import secrets
+from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware, MiddlewareContext
 from fastmcp.server.middleware.tool_injection import ToolInjectionMiddleware
-from fastmcp.server.proxy import FastMCPProxy
-from fastmcp.tools.tool import Tool
+from fastmcp.server.providers.proxy import ProxyProvider
+from fastmcp.tools import Tool
 from mcp.client.session import ClientSession
-import webbrowser
 
-from colab_mcp.websocket_server import ColabWebSocketServer, COLAB, SCRATCH_PATH
+from colab_mcp.browser import Browser, launch
+from colab_mcp.jobs import Jobs
+from colab_mcp.offline import offline_tools
+from colab_mcp.runtime import RuntimeTools
+from colab_mcp.websocket_server import COLAB, SCRATCH_PATH, ColabWebSocketServer
 
 UI_CONNECTION_TIMEOUT = 60.0  # secs
 
@@ -45,8 +46,13 @@ class ColabTransport(ClientTransport):
     def __init__(self, wss: ColabWebSocketServer):
         self.wss = wss
 
+    # Colab uses the initialize handshake over a stateful WebSocket.
+    legacy_only = True
+
     @contextlib.asynccontextmanager
-    async def connect_session(self, **session_kwargs) -> AsyncIterator[ClientSession]:
+    async def connect_session(
+        self, *, transport_options=None, **session_kwargs
+    ) -> AsyncIterator[ClientSession]:
         async with ClientSession(
             self.wss.read_stream, self.wss.write_stream, **session_kwargs
         ) as session:
@@ -188,8 +194,8 @@ class ColabProxyClient:
     async def _run_cell(self, client, cell_id):
         try:
             result = await client.call_tool_mcp("run_code_cell", {"cellId": cell_id})
-            data = result.structuredContent or {}
-            failed = result.isError or any(
+            data = result.structured_content or {}
+            failed = result.is_error or any(
                 output.get("output_type") == "error"
                 for output in data.get("outputs", [])
             )
@@ -201,7 +207,7 @@ class ColabProxyClient:
                     for block in result.content
                 ],
             )
-        except Exception:
+        except Exception:  # noqa: BLE001 - a failed transport cannot establish whether execution stopped
             self.run_info.update(
                 status="unknown", message="Check Colab outputs before retrying."
             )
@@ -286,8 +292,8 @@ class ColabProxyMiddleware(Middleware):
         connected = self.proxy_client.is_connected()
         connection_state_changed = connected != self.last_message_connected
         self.last_message_connected = connected
-        if connection_state_changed:
-            await context.fastmcp_context.send_tool_list_changed()
+        if connection_state_changed and context.fastmcp_context is not None:
+            await context.fastmcp_context.fastmcp.notify_tools_changed()
 
         return result
 
@@ -314,10 +320,11 @@ def notebook_path(notebook: str | None) -> str:
     )
 
 
-class ColabSessionProxy(Middleware):
+class ColabSessionProxy(ToolInjectionMiddleware):
     """Route each call through the selected browser session."""
 
     def __init__(self):
+        super().__init__(tools=[])
         self._exit_stack = AsyncExitStack()
         self.sessions = {}
         self.active = "default"
@@ -332,27 +339,32 @@ class ColabSessionProxy(Middleware):
     async def start_proxy_server(self):
         await self.select_session("default", create=True)
         self.wss = self.proxy_client.wss
-        self.proxy_server = FastMCPProxy(
-            client_factory=lambda: self.proxy_client.client_factory(),
+        # A connection may change between calls, even without a tools/list request.
+        provider = ProxyProvider(
+            lambda: self.proxy_client.client_factory(), cache_ttl=0
+        )
+        self.proxy_server = FastMCP(
+            providers=[provider],
             instructions="Select a named session before connecting to a Colab notebook.",
         )
         self.monitor = ColabProxyMiddleware(self.proxy_client)
         self.middleware = [self.monitor, self]
 
-    async def on_list_tools(self, context, call_next):
-        return await self.sessions[self.active][1].on_list_tools(context, call_next)
+    @property
+    def injected_tools(self):
+        return self.sessions[self.active][1].injected_tools
 
-    async def on_call_tool(self, context, call_next):
-        return await self.sessions[self.active][1].on_call_tool(context, call_next)
+    def get_injected_tool(self, name):
+        return self.sessions[self.active][1].get_injected_tool(name)
 
     async def list_sessions(self) -> dict:
         """List local session names, requested targets and connection states."""
-        return dict(
-            active=self.active,
-            sessions={
+        return {
+            "active": self.active,
+            "sessions": {
                 key: await item[0].colab_status() for key, item in self.sessions.items()
             },
-        )
+        }
 
     async def select_session(self, name: str, create: bool = False) -> dict:
         """Select a session for subsequent tools. Explicitly create a new slot before opening another notebook."""
@@ -362,52 +374,59 @@ class ColabSessionProxy(Middleware):
             if name not in self.sessions:
                 if not create:
                     raise ToolError("Unknown session. Use create=true.")
-                stack = AsyncExitStack()
-                self._exit_stack.push_async_callback(stack.aclose)
-                client = ColabProxyClient(
-                    await stack.enter_async_context(ColabWebSocketServer())
-                )
-                stack.callback(client.cancel_reconnect)
-                stack.callback(setattr, client, "auto_reconnect", False)
-                runtime = client.runtime
-                functions = [
-                    self.select_session,
-                    self.list_sessions,
-                    self.close_session,
-                    client.open_colab_browser_connection,
-                    client.colab_status,
-                    *Jobs(runtime).tools(),
-                    runtime.tail_log,
-                    runtime.upload_file,
-                    runtime.download_file,
-                    runtime.list_files,
-                    runtime.upload_folder,
-                    runtime.sync_folder,
-                    client.start_cell_run,
-                    client.cell_run_status,
-                ]
-                tools = ToolInjectionMiddleware(
-                    tools=[Tool.from_function(fn=fn) for fn in functions]
-                )
-                self.sessions[name] = (client, tools, stack)
+                self.sessions[name] = await self._create_session()
             self.active = name
             if self.monitor is not None:
                 self.monitor.proxy_client = self.proxy_client
-            return dict(active=name, connected=self.proxy_client.is_connected())
+            return {"active": name, "connected": self.proxy_client.is_connected()}
+
+    async def _create_session(self):
+        stack = AsyncExitStack()
+        self._exit_stack.push_async_callback(stack.aclose)
+        client = ColabProxyClient(
+            await stack.enter_async_context(ColabWebSocketServer())
+        )
+        stack.callback(client.cancel_reconnect)
+        stack.callback(setattr, client, "auto_reconnect", False)
+        runtime = client.runtime
+        functions = [
+            self.select_session,
+            self.list_sessions,
+            self.close_session,
+            client.open_colab_browser_connection,
+            client.colab_status,
+            *Jobs(runtime).tools(),
+            runtime.tail_log,
+            runtime.upload_file,
+            runtime.download_file,
+            runtime.list_files,
+            runtime.upload_folder,
+            runtime.sync_folder,
+            client.start_cell_run,
+            client.cell_run_status,
+        ]
+        tools = ToolInjectionMiddleware(
+            tools=[Tool.from_function(fn=fn) for fn in functions]
+        )
+        return client, tools, stack
 
     async def close_session(self, name: str) -> dict:
         """Disconnect a named MCP slot. Does not terminate Colab jobs or close browser tabs."""
         async with self.session_lock:
             if name not in self.sessions:
                 raise ToolError("Unknown session.")
-            client, _, stack = self.sessions.pop(name)
+            # Keep a valid target throughout shutdown, including while the socket drains.
+            replacement = (
+                await self._create_session() if len(self.sessions) == 1 else None
+            )
+            _, _, stack = self.sessions.pop(name)
+            if replacement:
+                self.sessions["default"] = replacement
             if self.active == name:
-                self.active = next(iter(self.sessions), "default")
+                self.active = next(iter(self.sessions))
+            self.monitor.proxy_client = self.proxy_client
             await stack.aclose()
-        if not self.sessions:
-            await self.select_session("default", create=True)
-        self.monitor.proxy_client = self.proxy_client
-        return dict(active=self.active, closed=name)
+        return {"active": self.active, "closed": name}
 
     async def cleanup(self):
         await self._exit_stack.aclose()

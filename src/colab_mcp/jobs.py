@@ -2,7 +2,8 @@ import inspect
 import re
 
 from fastmcp.exceptions import ToolError
-from . import remote, worker, logs
+
+from . import logs, remote, worker
 
 
 class Jobs:
@@ -89,7 +90,7 @@ class Jobs:
     async def get_gpu_info(self) -> dict:
         """Get GPU model, utilization, VRAM and temperature on Colab."""
         info = await self.get_runtime_info()
-        return dict(device=info["device"], gpus=info["gpus"])
+        return {"device": info["device"], "gpus": info["gpus"]}
 
     def tools(self):
         return [

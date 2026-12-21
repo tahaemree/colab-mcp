@@ -1,11 +1,11 @@
 """Open an explicitly selected browser without interpolating a shell command."""
 
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import webbrowser
+from pathlib import Path
 from typing import Literal
 
 Browser = Literal["default", "chrome", "brave", "edge", "firefox"]
@@ -35,7 +35,7 @@ def launch(browser: Browser, url: str):
     if sys.platform == "darwin":
         return (
             subprocess.run(
-                ["open", "-a", MAC[browser], url], capture_output=True
+                ["open", "-a", MAC[browser], url], check=False, capture_output=True
             ).returncode
             == 0
         )

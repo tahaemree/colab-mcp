@@ -13,15 +13,19 @@
 # limitations under the License.
 
 import asyncio
-from colab_mcp.websocket_server import ColabWebSocketServer
-from mcp.types import JSONRPCRequest, JSONRPCResponse, JSONRPCMessage
-from mcp.shared.message import SessionMessage
+
 import pytest
 import websockets
+from mcp.shared.message import SessionMessage
+from mcp.types import JSONRPCRequest, JSONRPCResponse
+
+from colab_mcp.websocket_server import ColabWebSocketServer
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("origin_domain", ["https://colab.google.com", "https://colab.research.google.com"])
+@pytest.mark.parametrize(
+    "origin_domain", ["https://colab.google.com", "https://colab.research.google.com"]
+)
 async def test_successful_connection(origin_domain):
     async with ColabWebSocketServer() as server:
         client = await websockets.connect(
@@ -107,8 +111,7 @@ async def test_incoming_message_handling():
         await client.send(test_message.model_dump_json())
 
         received_msg = await asyncio.wait_for(server.read_stream.receive(), timeout=1)
-        test_json_message = JSONRPCMessage(test_message)
-        assert received_msg.message == test_json_message
+        assert received_msg.message == test_message
 
         await client.close()
 
@@ -222,7 +225,9 @@ async def test_token_in_url():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("query", ["access_token={token}extra", "access_token={token}&access_token=x"])
+@pytest.mark.parametrize(
+    "query", ["access_token={token}extra", "access_token={token}&access_token=x"]
+)
 async def test_requires_one_exact_token(query):
     async with ColabWebSocketServer() as server:
         with pytest.raises(websockets.exceptions.InvalidStatus) as exc:

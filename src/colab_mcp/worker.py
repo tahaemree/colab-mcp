@@ -2,21 +2,21 @@
 
 import json
 import os
-from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 
 def supervise(folder, cmd, queued):
     folder = Path(folder)
-    state = dict(
-        id=folder.name,
-        path=str(folder / "output.log"),
-        queued=queued,
-        submitted=time.time(),
-    )
+    state = {
+        "id": folder.name,
+        "path": str(folder / "output.log"),
+        "queued": queued,
+        "submitted": time.time(),
+    }
 
     def save(status, **fields):
         state.update(status=status, **fields)
@@ -70,7 +70,7 @@ def supervise(folder, cmd, queued):
                 exit_code=proc.returncode,
                 finished=time.time(),
             )
-    except Exception as exc:
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
         save("failed", error=str(exc), finished=time.time())
     finally:
         (folder / "ticket").unlink(missing_ok=True)

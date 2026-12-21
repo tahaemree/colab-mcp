@@ -1,7 +1,7 @@
 """Compact log pages and parse FFmpeg's stderr and -progress formats."""
 
-from itertools import groupby
 import re
+from itertools import groupby
 
 
 def seconds(value):
@@ -40,7 +40,7 @@ def compact(text, issues_only):
     rows = []
     for line, items in groupby(text.splitlines()):
         if issues_only and not re.search(
-            r"error|warn|fail|fatal|exception|traceback|critical", line, re.I
+            r"error|warn|fail|fatal|exception|traceback|critical", line, re.IGNORECASE
         ):
             continue
         count = sum(1 for _ in items)

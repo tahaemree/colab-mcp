@@ -4,10 +4,11 @@ import asyncio
 import base64
 import hashlib
 import os
-from pathlib import Path, PurePosixPath
 import time
-from fastmcp.exceptions import ToolError
+from pathlib import Path, PurePosixPath
+
 from fastmcp.dependencies import CurrentContext
+from fastmcp.exceptions import ToolError
 from fastmcp.server.context import Context
 
 CHUNK = 2 * 1024 * 1024
@@ -68,7 +69,7 @@ def sha(path):
     with path.open('rb') as f: return hashlib.file_digest(f,'sha256').hexdigest()
 print(json.dumps(dict(existing=sha(target) if target.exists() else None,offset=part.stat().st_size if part.exists() else 0,prefix=sha(part) if part.exists() else None)))""",
         )
-        summary = dict(path=target, size=total, sha256=digest)
+        summary = {"path": target, "size": total, "sha256": digest}
         if info["existing"] == digest:
             return dict(summary, status="unchanged")
         if info["existing"] and not replace:

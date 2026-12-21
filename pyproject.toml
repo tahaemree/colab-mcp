@@ -1,6 +1,6 @@
 [project]
 name = "colab-mcp"
-version = "2.0.0"
+version = "2.0.1"
 description = "An MCP server for Colab"
 readme = "README.md"
 authors = [
@@ -9,32 +9,37 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
-    "anyio>=4.5",
-    "fastmcp==2.14.5",
-    "mcp[cli]>=1.20.0",
-    "pydantic>=2.12.3,<3.0.0",
-    "websockets>=15.0.1",
+    "anyio>=4.16.0,<5",
+    "fastmcp==4.2.10",
+    "mcp>=2.4.0,<3",
+    "pydantic>=2.14.4,<3.0.0",
+    "websockets>=17.4,<18",
 ]
 
 [project.scripts]
 colab-mcp = "colab_mcp:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = [
-    "coverage>=7.13.1",
-    "fastmcp==2.14.5",
-    "pytest>=8.4.2",
-    "pytest-asyncio>=1.2.0",
-    "pytest-cov>=7.0.0",
-    "ruff>=0.14.3",
+    "coverage>=7.18.0",
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.8",
 ]
 commit = [
-    "pre-commit>=4.3.0",
+    "pre-commit>=4.7.0",
 ]
 
 [[tool.uv.index]]
 url = "https://pypi.org/simple"
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastmcp.dependencies.CurrentContext"]

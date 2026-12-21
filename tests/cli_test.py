@@ -1,7 +1,9 @@
 import json
 from unittest.mock import patch
+
 import pytest
-from colab_mcp.cli import install, REPO
+
+from colab_mcp.cli import REPO, install
 
 
 def test_install(tmp_path, monkeypatch):

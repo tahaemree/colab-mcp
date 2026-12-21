@@ -13,11 +13,13 @@
 # limitations under the License.
 
 import asyncio
-from colab_mcp import session
+from unittest.mock import AsyncMock, Mock, patch
+
+import pytest
 from fastmcp import FastMCP
 from fastmcp.server.middleware import MiddlewareContext
-import pytest
-from unittest.mock import patch, AsyncMock, Mock
+
+from colab_mcp import session
 
 
 @pytest.fixture(autouse=True)
@@ -65,14 +67,14 @@ class TestColabProxyMiddleware:
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         mock_proxy_client.is_connected.return_value = True
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.send_tool_list_changed = AsyncMock()
+        context.fastmcp_context.fastmcp.notify_tools_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
         assert middleware.last_message_connected is True
-        context.fastmcp_context.send_tool_list_changed.assert_called_once()
+        context.fastmcp_context.fastmcp.notify_tools_changed.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_connection_not_live(self, mock_proxy_client):
@@ -81,14 +83,14 @@ class TestColabProxyMiddleware:
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         mock_proxy_client.is_connected.return_value = False
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.send_tool_list_changed = AsyncMock()
+        context.fastmcp_context.fastmcp.notify_tools_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
         assert middleware.last_message_connected is False
-        context.fastmcp_context.send_tool_list_changed.assert_called_once()
+        context.fastmcp_context.fastmcp.notify_tools_changed.assert_called_once()
 
     @pytest.mark.asyncio
     async def test_no_connection_change(self, mock_proxy_client):
@@ -96,14 +98,14 @@ class TestColabProxyMiddleware:
         mock_proxy_client.is_connected.return_value = True
         middleware = session.ColabProxyMiddleware(mock_proxy_client)
         context = Mock(spec=MiddlewareContext)
-        context.fastmcp_context.send_tool_list_changed = AsyncMock()
+        context.fastmcp_context.fastmcp.notify_tools_changed = AsyncMock()
         call_next = AsyncMock()
 
         await middleware.on_message(context, call_next)
 
         call_next.assert_called_once_with(context)
         assert middleware.last_message_connected is True
-        context.fastmcp_context.send_tool_list_changed.assert_not_called()
+        context.fastmcp_context.fastmcp.notify_tools_changed.assert_not_called()
 
 
 class TestColabProxyClient:
@@ -291,7 +293,8 @@ async def test_initial_inventory(mock_wss):
         }
         result = await client.call_tool_mcp("get_cells", {})
         assert (
-            result.isError and "open_colab_browser_connection" in result.content[0].text
+            result.is_error
+            and "open_colab_browser_connection" in result.content[0].text
         )
 
 
@@ -308,7 +311,7 @@ async def test_tracked_run(mock_wss, output, expected):
     proxy.proxy_mcp_client = AsyncMock()
     data = {"outputs": [{"output_type": output}]}
     proxy.proxy_mcp_client.call_tool_mcp.return_value = Mock(
-        isError=False, structuredContent=data
+        is_error=False, structured_content=data
     )
     job = await proxy.start_cell_run("abc")
     assert (await proxy.cell_run_status(job["run_id"]))["status"] == "pending"

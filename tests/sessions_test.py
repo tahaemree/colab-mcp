@@ -1,5 +1,6 @@
 import pytest
-from fastmcp import FastMCP, Client
+from fastmcp import Client, FastMCP
+
 from colab_mcp.session import ColabSessionProxy
 
 

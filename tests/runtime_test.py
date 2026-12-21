@@ -68,7 +68,7 @@ async def test_chunked_upload_and_collision(tmp_path, monkeypatch):
         import json
 
         output = []
-        exec(
+        exec(  # noqa: S102 - exercise the generated cell with synthetic data in tmp_path
             code.replace("/content", tmp_path.as_posix()),
             {"print": output.append},
         )

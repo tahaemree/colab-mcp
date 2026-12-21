@@ -1,3 +1,12 @@
+# v2.0.1
+
+Maintenance release. All 31 tool names and parameters are unchanged. The new SDK rejects undeclared arguments.
+
+- Updated FastMCP to 4.2.10, MCP to 2.4.0, websockets to 17.4, Pydantic to 2.14.4 and AnyIO to 4.16.0.
+- Preserved the Colab WebSocket handshake and isolated tool metadata across reconnects.
+- Kept Python 3.13 support and moved development to Python 3.15.2. Refreshed build, test and CI dependencies.
+- Avoided loading the server for CLI maintenance commands and ensured cleanup on startup failure.
+
 # v2.0.0
 
 - Added pinned client installation, updates, rollback, diagnostics and three-platform CI.
