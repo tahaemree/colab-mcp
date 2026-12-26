@@ -1,4 +1,4 @@
-# Colab MCP 2.1.0
+# Colab MCP 2.2.0
 
 [Türkçe rehber](README.tr.md) · [33 tools and examples](TOOLS.md) · [Release notes](CHANGELOG.md)
 
@@ -9,8 +9,8 @@ This independent fork of [Google Colab MCP](https://github.com/googlecolab/colab
 Install Git and [uv](https://docs.astral.sh/uv/). Choose **one** command for your client. Restart the client afterwards.
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install claude
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install codex
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp install codex
 ```
 
 Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Cursor**, merge this entry into `~/.cursor/mcp.json`. For **Gemini CLI**, merge it into `~/.gemini/settings.json`. Preserve existing settings and avoid duplicate entries.
@@ -20,7 +20,7 @@ Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Curso
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.1.0", "colab-mcp"]
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.2.0", "colab-mcp"]
     }
   }
 }
@@ -35,14 +35,16 @@ Verify with `claude mcp get colab-mcp` or `codex mcp get colab-mcp`. For **Curso
 
 ## Overnight jobs
 
+For browserless jobs, pass an existing Google CLI session as `cli_session` to both overnight tools. See [CLI setup](TOOLS.md#browserless-execution-with-google-colab-cli).
+
 Connect to a saved private Drive notebook and mount Drive. Run `run_overnight` with a unique job ID. It runs real work in a persistent foreground cell without relying on a local polling loop. Use `$COLAB_JOB_DIR` for results. Wait for the running report and verify your plan supports background execution before closing your computer. The [Colab FAQ](https://research.google.com/colaboratory/faq.html) describes compute limits. A disconnect or runtime reset can still stop work. See [recovery and examples](TOOLS.md#overnight-execution).
 
 ## Maintenance
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp doctor
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp update claude --ref v2.1.0
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp rollback claude --ref v2.0.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp update claude --ref v2.2.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp rollback claude --ref v2.0.0
 ```
 
 Replace `claude` with `codex` for Codex. Update and rollback accept a release tag or 40-character commit ID. Claude upgrades save the previous arguments in `~/.claude-colab-previous.json`. The doctor checks Git, uvx, client paths and local listening. If local checks pass but connection times out, confirm the dialog in the right browser, check local network permissions and retry after checking status. No job is replayed on reconnect.

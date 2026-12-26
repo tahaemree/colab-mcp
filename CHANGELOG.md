@@ -1,3 +1,7 @@
+# v2.2.0
+
+- Added optional browserless overnight jobs and Drive status via existing Google Colab CLI sessions. The default notebook workflow is unchanged.
+
 # v2.1.0
 
 - Added foreground overnight jobs in saved Drive notebooks, durable state and logs, and status recovery without automatic replay.

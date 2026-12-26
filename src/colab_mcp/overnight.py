@@ -7,6 +7,8 @@ import re
 
 from fastmcp.exceptions import ToolError
 
+from colab_mcp.headless import cli_job
+
 
 def run_in_colab(cmd, directory, expected_boot):
     """Self-contained notebook code. No local MCP process is needed after launch."""
@@ -80,9 +82,19 @@ class Overnight:
         self.proxy = proxy
         self.lock = asyncio.Lock()
 
-    async def run_overnight(self, cmd: str, job_id: str) -> dict:
-        """Run Bash once in a persistent foreground cell. Requires a saved private Drive notebook and mounted Drive. Save outputs under $COLAB_JOB_DIR. Check for a running report before disconnecting. No runtime guarantee."""
+    async def run_overnight(
+        self, cmd: str, job_id: str, cli_session: str | None = None
+    ) -> dict:
+        """Run Bash once in a persistent foreground cell. Mount Drive in a saved private notebook or specify an existing Google CLI session with Drive mounted for browserless execution. Save outputs under $COLAB_JOB_DIR. Check for a running report before disconnecting. No runtime guarantee."""
         folder = directory(job_id)
+        if cli_session is not None:
+            code = (
+                inspect.getsource(run_in_colab)
+                + "\nfrom pathlib import Path\n"
+                + f"run_in_colab({cmd!r}, {folder!r}, "
+                "Path('/proc/sys/kernel/random/boot_id').read_text().strip())"
+            )
+            return await cli_job(cli_session, folder, code)
         if not (self.proxy.target or "").startswith("/drive/"):
             raise ToolError(
                 "Connect to a saved private /drive/ notebook. Scratchpads cannot be recovered reliably."
@@ -127,9 +139,13 @@ print('true')""",
                 "next": "Confirm COLAB_JOB running in the cell or overnight_status before disconnecting. Never resubmit on a timeout.",
             }
 
-    async def overnight_status(self, job_id: str, from_drive: bool = False) -> dict:
-        """Read last recorded report, not a liveness guarantee. Default reads notebook output without running code. from_drive reads state.json via a free kernel with Drive mounted."""
+    async def overnight_status(
+        self, job_id: str, from_drive: bool = False, cli_session: str | None = None
+    ) -> dict:
+        """Read last recorded report, not a liveness guarantee. Default reads notebook output without running code. cli_session downloads Drive state via Google CLI. from_drive reads state.json via a free kernel with Drive mounted."""
         folder = directory(job_id)
+        if cli_session is not None:
+            return await cli_job(cli_session, folder)
         runtime = self.proxy.runtime
         client = runtime.client()
         result = {"job_id": job_id, "directory": folder, "last_report": None}

@@ -1,4 +1,17 @@
-# Colab MCP 2.1.0 Türkçe rehber
+# Colab MCP 2.2.0 Türkçe rehber
+
+### Tarayıcı olmadan gece işi
+
+Windows’ta [Google Colab CLI](https://github.com/googlecolab/google-colab-cli) WSL Ubuntu-24.04 içinde kurulu olmalı. PowerShell’de aşağıdaki ilk komutla giriş yap. İkinci komutta `gece` yerine mevcut, boş CLI oturumunun adını yaz. Drive zaten bağlıysa ikinci komutu atla.
+
+```powershell
+wsl.exe -d Ubuntu-24.04 --exec colab sessions
+wsl.exe -d Ubuntu-24.04 --exec colab drivemount -s gece
+```
+
+Önce küçük bir deneme yap. MCP’ye `run_overnight(cmd='sleep 60 && echo ok > "$COLAB_JOB_DIR/result.txt"', job_id="deneme-01", cli_session="gece")` çağrısını yaptır. `last_report.status` alanında `running` görmeden bilgisayarı kapatma. Sonra `overnight_status(job_id="deneme-01", cli_session="gece")` ile kontrol et. Oturum kapanmışsa Drive’da `ColabJobs/deneme-01/` klasörüne bak.
+
+Bu seçenek tarayıcıdaki işi taşımaz. Girdiler seçtiğin makinede bulunmalı. Komut geçmişe kaydedilebilir, parola yazma. Google makineyi geri alabilir. Uzun işlerde ara sonuçları Drive’a kaydet. Zaman aşımında tekrar başlatmadan önce çıktıyı kontrol et. Eski bir `running` kaydı işin sürdüğünü kanıtlamaz.
 
 [33 araç ve örnekler](TOOLS.md) · [Sürüm notları](CHANGELOG.md) · [English](README.md)
 
@@ -11,14 +24,14 @@ Git ve [uv](https://docs.astral.sh/uv/) kurulu olmalı. Kullandığın istemcini
 **Claude Code**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp install claude
 claude mcp get colab-mcp
 ```
 
 **Codex**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install codex
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp install codex
 codex mcp get colab-mcp
 ```
 
@@ -29,7 +42,7 @@ codex mcp get colab-mcp
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.1.0", "colab-mcp"]
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.2.0", "colab-mcp"]
     }
   }
 }
@@ -66,9 +79,9 @@ Eski bir `running` kaydı işin hâlâ çalıştığını kanıtlamaz. Aynı kla
 ## Tanılama, güncelleme ve geri dönüş
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp doctor
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp update claude --ref v2.1.0
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp rollback claude --ref v2.0.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp update claude --ref v2.2.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.2.0 colab-mcp rollback claude --ref v2.0.0
 ```
 
 Codex için `claude` yerine `codex` yaz. Sürüm etiketi veya tam commit kimliği kullan. Claude Code’un önceki argümanları `~/.claude-colab-previous.json` dosyasına yedeklenir. Güncellemeden sonra istemciyi yeniden başlat. `doctor` Git, uvx, istemci yolları ve yerel dinleme bağlantısını sınar. Bağlantı hâlâ kurulamıyorsa doğru sekmeyi, Colab onay penceresini ve tarayıcının yerel ağ iznini kontrol et.

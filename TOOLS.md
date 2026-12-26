@@ -11,8 +11,8 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 | `close_session` | name* | `{"name": "render"}` |
 | `open_colab_browser_connection` | notebook, timeout, url_only, auto_reconnect, browser | `{"browser": "chrome", "timeout": 90}` |
 | `colab_status` | probe_runtime, accept_new_runtime | `{"probe_runtime": true}` |
-| `run_overnight` | cmd*, job_id* | `{"cmd":"echo done > \"$COLAB_JOB_DIR/result.txt\"","job_id":"demo-01"}` |
-| `overnight_status` | job_id*, from_drive | `{"job_id":"demo-01","from_drive":false}` |
+| `run_overnight` | cmd*, job_id*, cli_session | `{"cmd":"echo done > \"$COLAB_JOB_DIR/result.txt\"","job_id":"demo-01"}` |
+| `overnight_status` | job_id*, from_drive, cli_session | `{"job_id":"demo-01","from_drive":false}` |
 | `run_background` | cmd* | `{"cmd": "sleep 3 && echo done"}` |
 | `queue_job` | cmd* | `{"cmd": "ffmpeg -hide_banner -i input.mp4 -progress pipe:1 output.mp4"}` |
 | `list_jobs` | offset, limit | `{"limit": 10}` |
@@ -41,6 +41,17 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 | `run_code_cell` | cellId* | `{"cellId": "<id>"}` |
 
 ## Overnight execution
+
+### Browserless execution with Google Colab CLI
+
+Install the [official CLI](https://github.com/googlecolab/google-colab-cli) on Linux or macOS. On Windows use WSL Ubuntu-24.04 and prefix CLI commands with `wsl.exe -d Ubuntu-24.04 --exec`. Sign in interactively with `colab sessions`. Choose an existing idle CLI session and run `colab drivemount -s night` once if needed. Replace `night` with your session name. No notebook connection is required. Files in a different VM's /content are unavailable.
+
+- `run_overnight(cmd='echo done > "$COLAB_JOB_DIR/result.txt"', job_id="test-01", cli_session="night")`
+- `overnight_status(job_id="test-01", cli_session="night")` reads the Drive report even if the kernel is busy. This takes precedence over from_drive.
+
+Wait for `last_report.status` to show `running` or a final state. On timeout check Drive before doing anything else. Never retry blindly. The CLI can log code locally, so keep secrets out of commands. The [CLI session guide](https://github.com/googlecolab/google-colab-cli/blob/main/docs/01_session_management.md) describes kernel activity. No client heartbeat is required. CLI timeout 0 only disables the local output timeout. Google can reclaim the VM. Write checkpoints to Drive. A stale running report does not prove the job is alive. No session is created, stopped or migrated by these tools.
+
+### Saved notebook
 
 Use only a private, saved Drive notebook with Drive mounted at `/content/drive`. Each job inserts a persistent Python cell containing the full command. Do not include secrets or use a trailing `&`. The command must stay in the foreground. Choose a fresh job ID (1–64 ASCII letters, digits, underscores or hyphens). The job creates `MyDrive/ColabJobs/<job_id>/` exclusively, writes `state.json` and `output.log`, and sets `COLAB_JOB_DIR` for outputs and checkpoints. Existing directories block retries. Do not submit the same ID from multiple machines.
 
