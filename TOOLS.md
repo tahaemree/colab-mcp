@@ -11,6 +11,8 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 | `close_session` | name* | `{"name": "render"}` |
 | `open_colab_browser_connection` | notebook, timeout, url_only, auto_reconnect, browser | `{"browser": "chrome", "timeout": 90}` |
 | `colab_status` | probe_runtime, accept_new_runtime | `{"probe_runtime": true}` |
+| `run_overnight` | cmd*, job_id* | `{"cmd":"echo done > \"$COLAB_JOB_DIR/result.txt\"","job_id":"demo-01"}` |
+| `overnight_status` | job_id*, from_drive | `{"job_id":"demo-01","from_drive":false}` |
 | `run_background` | cmd* | `{"cmd": "sleep 3 && echo done"}` |
 | `queue_job` | cmd* | `{"cmd": "ffmpeg -hide_banner -i input.mp4 -progress pipe:1 output.mp4"}` |
 | `list_jobs` | offset, limit | `{"limit": 10}` |
@@ -38,6 +40,12 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 | `delete_cell` | cellId* | `{"cellId": "<id>"}` |
 | `run_code_cell` | cellId* | `{"cellId": "<id>"}` |
 
+## Overnight execution
+
+Use only a private, saved Drive notebook with Drive mounted at `/content/drive`. Each job inserts a persistent Python cell containing the full command. Do not include secrets or use a trailing `&`. The command must stay in the foreground. Choose a fresh job ID (1–64 ASCII letters, digits, underscores or hyphens). The job creates `MyDrive/ColabJobs/<job_id>/` exclusively, writes `state.json` and `output.log`, and sets `COLAB_JOB_DIR` for outputs and checkpoints. Existing directories block retries. Do not submit the same ID from multiple machines.
+
+A pending response only means the request was scheduled. Confirm the running report before leaving. Check the last notebook output with `overnight_status` after reconnecting. With a free kernel and mounted Drive, pass `from_drive=true` to read the persisted state instead. A running record can be stale after VM loss. Inspect the actual outputs. No automatic resubmission. The foreground cell occupies the kernel. Interrupt it in Colab to stop. The detached job queue and stop_job do not control this cell.
+
 ## Session and output rules
 
 - Start with `default`. Select a named slot before connecting. Selection applies to the whole MCP process. Wait for a switch to finish before new calls. Separate tabs can share a VM.
@@ -46,5 +54,5 @@ Use these JSON arguments with the named MCP tool. Replace placeholders with the 
 - `run_background` starts immediately. `queue_job` serializes only queued jobs. Reconnect to the same VM and call `list_jobs` to recover IDs. Stop requests apply only to managed process groups. Inspect exit codes even after FFmpeg reports progress=end.
 - Log cursors are bytes. Pass `next_offset` to the next `job_logs` call. Use `issues_only=true` for errors and warnings. Use `-progress pipe:1` with FFmpeg and supply the expected output duration for ETA. `wait_for_job` waits at most 60 seconds per call.
 - Stage uploads under `~/Downloads/ColabUploads`. Names are relative to this directory. Use a subfolder for folder operations. Set `drive=true` to write to an already mounted `/content/drive/MyDrive/ColabUploads`. No OAuth flow is started.
-- Uploads use 2 MiB chunks. Downloads use 48 KiB chunks to fit notebook output limits. Repeat an interrupted transfer to resume. Both directions verify SHA-256. Downloads land in `~/Downloads/ColabDownloads`. No local overwrite. Progress notifications depend on client support.
+- Uploads and downloads default to 512 KiB chunks. Repeat an interrupted transfer to resume. Both directions verify SHA-256. Downloads land in `~/Downloads/ColabDownloads`. No local overwrite. Progress notifications depend on client support.
 - `sync_folder` is one-way. It skips identical files, reports up to 50 conflict names and never deletes extras. Set `replace=true` only to update conflicting remote files. Large transfers depend on notebook latency. For large renders prefer output directly on mounted Drive.

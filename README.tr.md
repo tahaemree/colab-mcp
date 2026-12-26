@@ -1,6 +1,6 @@
-# Colab MCP 2.0.1 Türkçe rehber
+# Colab MCP 2.1.0 Türkçe rehber
 
-[31 araç ve örnekler](TOOLS.md) · [Sürüm notları](CHANGELOG.md) · [English](README.md)
+[33 araç ve örnekler](TOOLS.md) · [Sürüm notları](CHANGELOG.md) · [English](README.md)
 
 MCP istemcisi sunucuyu bilgisayarında başlatır. Sunucu her defter için tarayıcıya ayrı bir yerel WebSocket bağlantısı açar. Kabuk komutları Colab makinesinde çalışır. Bağlantıdan önce yedi temel hücre aracı da listelenir.
 
@@ -11,14 +11,14 @@ Git ve [uv](https://docs.astral.sh/uv/) kurulu olmalı. Kullandığın istemcini
 **Claude Code**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install claude
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install claude
 claude mcp get colab-mcp
 ```
 
 **Codex**
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp install codex
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp install codex
 codex mcp get colab-mcp
 ```
 
@@ -29,7 +29,7 @@ codex mcp get colab-mcp
   "mcpServers": {
     "colab-mcp": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.0.1", "colab-mcp"]
+      "args": ["--from", "git+https://github.com/tahaemree/colab-mcp.git@v2.1.0", "colab-mcp"]
     }
   }
 }
@@ -39,10 +39,19 @@ codex mcp get colab-mcp
 
 1. “Colab’a bağlanmak için `open_colab_browser_connection` aracını çağır” yaz. `notebook` verilmezse geçici defter açılır. Drive dosya kimliği veya Colab üzerinden açılan GitHub ve Drive bağlantıları da kabul edilir.
 2. Açılan sekmede bağlantıyı onayla. Chrome için `browser="chrome"` seçebilirsin. Bağlantıyı kendin açmak için `url_only=true` kullan. Adres erişim anahtarı içerdiği için paylaşma.
-3. “`colab_status` ile bağlantıyı, ardından `get_cells` ile defteri kontrol et” yaz. `probe_runtime=true` donanımı sorgular ve çalışma ortamını başlatabilir. Uzun işler için scratchpad yerine kayıtlı bir Drive defteri aç: yalnızca kayıtlı defterler aynı makineye yeniden bağlanır.
+3. “`colab_status` ile bağlantıyı, ardından `get_cells` ile defteri kontrol et” yaz. `probe_runtime=true` donanımı sorgular ve çalışma ortamını başlatabilir. Uzun işler için scratchpad yerine kayıtlı bir Drive defteri aç: aynı makineye dönmek her zaman mümkün olmayabilir.
 4. Yanıtta `result` ve `reason` alanlarını incele. `timeout` bekleme süresinin dolduğunu, `browser_failed` tarayıcının açılamadığını, `another_notebook_connected` farklı bir hedefin bağlı olduğunu gösterir. Süre 0–600 saniye arasında seçilebilir.
 
-Bağlantı kopunca sunucu beş saniye bekler ve aynı adresi bir kez yeniden açmayı dener. Colab tekrar onay isteyebilir. Elle açılan bağlantılarda otomatik açma kapalıdır. Hücreler ve komutlar yeniden çalıştırılmaz. İsteyerek kapatırken `close_session` kullan. İstenen defter yolu ve ilk üç hücrenin kimlikleri tek başına defteri kesin olarak tanımlamaz. Yeni bir işlemden önce hedefi kontrol et.
+Bağlantı kopunca sunucu beş saniye bekler ve aynı adresi yeniden açmayı dener. Tarayıcı başlatılamazsa 10 ve 20 saniye sonra tekrar dener. Geçici defterleri otomatik açmaz. Colab tekrar onay isteyebilir. Elle açılan bağlantılarda otomatik açma kapalıdır. Hücreler ve komutlar yeniden çalıştırılmaz. İsteyerek kapatırken `close_session` kullan. İstenen defter yolu ve ilk üç hücrenin kimlikleri tek başına defteri kesin olarak tanımlamaz. Yeni bir işlemden önce hedefi kontrol et.
+
+## Bilgisayarı kapatmadan önce
+
+1. Drive’a kayıtlı özel bir Python defterine bağlan. Colab’dan Google Drive’ı `/content/drive` konumuna bağla. Hesabında arka planda yürütme desteğini ve kalan işlem birimini kontrol et.
+2. Örneğin “`run_overnight` ile `gece-01` kimliğinde şu komutu çalıştır” yaz. Komut örneği: `ffmpeg -nostdin -i /content/input.mp4 "$COLAB_JOB_DIR/output.mp4"`. Komuta `&` ekleme. Deftere kalıcı hücre eklendiği için komuta sır yazma.
+3. `pending` yalnızca isteğin gönderildiğini gösterir. Hücrede veya `overnight_status(job_id="gece-01")` yanıtında `running` kaydını görmeden bağlantıyı kesme. Bu hücre çalışırken Python çekirdeği meşguldür. Durdurmak için Colab’da hücreyi kes.
+4. Sabah aynı deftere bağlan. `overnight_status` ile son hücre çıktısını oku. Çekirdek boşsa ve Drive bağlıysa `from_drive=true` ile kalıcı kaydı al. Drive’da `ColabJobs/gece-01/` altında `state.json`, `output.log` ve bu dizine yazdığın çıktılar bulunur.
+
+Eski bir `running` kaydı işin hâlâ çalıştığını kanıtlamaz. Aynı klasör varsa araç işi tekrar başlatmaz. Yeni kimlik vermeden önce eski işlemi kontrol et. Çalışma ortamı silinirse otomatik devam yoktur. Uzun işlerde ara sonuçları da Drive’a kaydet. [Google’ın sınırlarına](https://research.google.com/colaboratory/faq.html) göre Pro+ yeterli işlem birimiyle 24 saate kadar kesintisiz kod yürütmeyi destekler. MCP bu süreyi garanti etmez.
 
 ## Render ve dosya örnekleri
 
@@ -57,9 +66,9 @@ Bağlantı kopunca sunucu beş saniye bekler ve aynı adresi bir kez yeniden aç
 ## Tanılama, güncelleme ve geri dönüş
 
 ```sh
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp doctor
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp update claude --ref v2.0.1
-uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.0.1 colab-mcp rollback claude --ref v2.0.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp doctor
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp update claude --ref v2.1.0
+uvx --from git+https://github.com/tahaemree/colab-mcp.git@v2.1.0 colab-mcp rollback claude --ref v2.0.0
 ```
 
 Codex için `claude` yerine `codex` yaz. Sürüm etiketi veya tam commit kimliği kullan. Claude Code’un önceki argümanları `~/.claude-colab-previous.json` dosyasına yedeklenir. Güncellemeden sonra istemciyi yeniden başlat. `doctor` Git, uvx, istemci yolları ve yerel dinleme bağlantısını sınar. Bağlantı hâlâ kurulamıyorsa doğru sekmeyi, Colab onay penceresini ve tarayıcının yerel ağ iznini kontrol et.

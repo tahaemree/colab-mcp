@@ -36,6 +36,7 @@ from mcp.client.session import ClientSession
 from colab_mcp.browser import Browser, launch
 from colab_mcp.jobs import Jobs
 from colab_mcp.offline import offline_tools
+from colab_mcp.overnight import Overnight
 from colab_mcp.runtime import RuntimeTools
 from colab_mcp.websocket_server import COLAB, SCRATCH_PATH, ColabWebSocketServer
 
@@ -149,15 +150,18 @@ class ColabProxyClient:
         return auto_reconnect and not url_only and path != SCRATCH_PATH
 
     async def reopen(self):
-        # Give a reloading tab priority. Never replay a cell or a shell command.
-        await asyncio.sleep(5)
-        if (
-            not self.wss.connection_live.is_set()
-            and self.auto_reconnect
-            and self.target != SCRATCH_PATH
-        ):
+        # Retry launch failures only. Never open extra tabs while awaiting consent.
+        for delay in (5, 10, 20):
+            await asyncio.sleep(delay)
+            if (
+                self.wss.connection_live.is_set()
+                or not self.auto_reconnect
+                or self.target == SCRATCH_PATH
+            ):
+                return
             with contextlib.suppress(OSError, webbrowser.Error):
-                await asyncio.to_thread(launch, self.browser, self.connection_url())
+                if await asyncio.to_thread(launch, self.browser, self.connection_url()):
+                    return
 
     async def colab_status(
         self, probe_runtime: bool = False, accept_new_runtime: bool = False
@@ -407,6 +411,7 @@ class ColabSessionProxy(ToolInjectionMiddleware):
         stack.callback(client.cancel_reconnect)
         stack.callback(setattr, client, "auto_reconnect", False)
         runtime = client.runtime
+        overnight = Overnight(client)
         functions = [
             self.select_session,
             self.list_sessions,
@@ -414,6 +419,8 @@ class ColabSessionProxy(ToolInjectionMiddleware):
             client.open_colab_browser_connection,
             client.colab_status,
             *Jobs(runtime).tools(),
+            overnight.run_overnight,
+            overnight.overnight_status,
             runtime.tail_log,
             runtime.upload_file,
             runtime.download_file,

@@ -116,7 +116,7 @@ async def test_call_uses_current_browser_after_offline_listing():
     try:
         async with asyncio.timeout(30), Client(app) as client:
             tools = await client.list_tools()
-            assert len({t.name for t in tools}) == 31
+            assert len({t.name for t in tools}) == 33
             for label in ("first", "second"):
                 server = proxy.proxy_client.wss
                 async with websockets.connect(

@@ -152,3 +152,18 @@ async def test_chunked_upload_and_collision(tmp_path, monkeypatch):
     assert (await runtime.sync_folder("files", ctx=ctx))["conflict"] == 1
     assert (await runtime.sync_folder("files", replace=True, ctx=ctx))["uploaded"] == 1
     assert (tmp_path / "files" / "x").read_bytes() == b"two"
+
+
+@pytest.mark.asyncio
+async def test_reconnect_retries_launch_errors_only():
+    proxy = ColabProxyClient(
+        Mock(connection_live=asyncio.Event(), token="test", port=1001)
+    )
+    proxy.auto_reconnect = True
+    proxy.target = "/drive/test"
+    with (
+        patch("colab_mcp.session.asyncio.sleep", new_callable=AsyncMock),
+        patch("colab_mcp.session.launch", side_effect=[OSError(), True]) as launch,
+    ):
+        await proxy.reopen()
+        assert launch.call_count == 2

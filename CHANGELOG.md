@@ -1,3 +1,9 @@
+# v2.1.0
+
+- Added foreground overnight jobs in saved Drive notebooks, durable state and logs, and status recovery without automatic replay.
+- Retry failed browser launches with bounded delays. Never open duplicate tabs while awaiting consent.
+- Runtime lifetime and background execution depend on Colab and the account plan.
+
 # v2.0.2
 
 Stability release. Long jobs no longer silently move to a fresh, empty VM.
